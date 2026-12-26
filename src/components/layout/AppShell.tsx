@@ -11,6 +11,7 @@ import {
   Moon,
   Sun,
   RefreshCw,
+  CalendarCheck2,
 } from 'lucide-react';
 import type { AppSection, QuickActionType } from '../../types/finance';
 import { useTheme } from '../../context/ThemeContext';
@@ -32,6 +33,7 @@ const NAV_ITEMS: Array<{
 }> = [
   { id: 'inicio', label: 'Início', shortLabel: 'Início', icon: LayoutDashboard },
   { id: 'movimentacoes', label: 'Movimentações', shortLabel: 'Movim.', icon: ArrowLeftRight },
+  { id: 'despesas_mes', label: 'Despesas do mês', shortLabel: 'Desp. Mês', icon: CalendarCheck2 },
   { id: 'carteiras', label: 'Carteiras', shortLabel: 'Carteiras', icon: Wallet },
   { id: 'planeamento', label: 'Planeamento', shortLabel: 'Planear', icon: Target },
   { id: 'relatorios', label: 'Relatórios', shortLabel: 'Relat.', icon: BarChart3 },
@@ -219,10 +221,10 @@ export const AppShell: React.FC<AppShellProps> = ({
         <span>Nova movimentação</span>
       </button>
 
-      {/* Navegação inferior móvel (6 secções principais) */}
+      {/* Navegação inferior móvel (7 secções principais) */}
       <nav
         aria-label="Navegação móvel"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-6 pb-safe"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-7 pb-safe"
       >
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;

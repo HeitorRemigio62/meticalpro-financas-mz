@@ -1,5 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { FileDown, FileSpreadsheet, FileText } from 'lucide-react';
+import {
+  Activity,
+  AlertTriangle,
+  BarChart3,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  FileDown,
+  FileSpreadsheet,
+  FileText,
+  Info,
+} from 'lucide-react';
 import {
   ResponsiveContainer,
   BarChart,
@@ -17,7 +28,9 @@ import {
 } from 'recharts';
 import { useFinance } from '../context/FinanceContext';
 import { useAuth } from '../context/AuthContext';
+import { generateMonthlyDiagnostic } from '../lib/monthlyDiagnostic';
 import {
+  formatDateMZ,
   formatMT,
   getPeriodRange,
   MONTHS_PT,
@@ -57,8 +70,56 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onToast }) => {
     titheReservations,
     tithePayments,
     savingsAllocations,
+    savingsGoals,
+    monthlyBudgets,
+    budgetCategories,
+    financialPlans,
+    incomeDistributions,
+    plannedExpenses,
+    commitments,
   } = useFinance();
   const { profile, user } = useAuth();
+
+  const now = new Date();
+  const [reportTab, setReportTab] = useState<'overview' | 'diagnostic'>('overview');
+  const [diagYear, setDiagYear] = useState(now.getFullYear());
+  const [diagMonth, setDiagMonth] = useState(now.getMonth() + 1);
+
+  const diagnostic = useMemo(
+    () =>
+      generateMonthlyDiagnostic({
+        year: diagYear,
+        month: diagMonth,
+        accounts,
+        categories,
+        transactions,
+        tithePayments,
+        savingsGoals,
+        savingsAllocations,
+        monthlyBudgets,
+        budgetCategories,
+        financialPlans,
+        incomeDistributions,
+        plannedExpenses,
+        commitments,
+      }),
+    [
+      diagYear,
+      diagMonth,
+      accounts,
+      categories,
+      transactions,
+      tithePayments,
+      savingsGoals,
+      savingsAllocations,
+      monthlyBudgets,
+      budgetCategories,
+      financialPlans,
+      incomeDistributions,
+      plannedExpenses,
+      commitments,
+    ]
+  );
 
   const [preset, setPreset] = useState<PeriodPreset>('last_6_months');
   const [customStart, setCustomStart] = useState(() => {
@@ -302,7 +363,79 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onToast }) => {
 
   return (
     <div className="space-y-6">
-      {/* Barra de período e exportação */}
+      {/* Alternador entre Relatórios e Diagnóstico Financeiro Mensal */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
+          <button
+            id="tab-reports-overview"
+            type="button"
+            onClick={() => setReportTab('overview')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition ${
+              reportTab === 'overview'
+                ? 'bg-[#0f2544] text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <BarChart3 className="w-4 h-4" />
+            Visão Geral & Exportação
+          </button>
+          <button
+            id="tab-reports-diagnostic"
+            type="button"
+            onClick={() => setReportTab('diagnostic')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition ${
+              reportTab === 'diagnostic'
+                ? 'bg-[#0f2544] text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Activity className="w-4 h-4" />
+            Diagnóstico Mensal
+          </button>
+        </div>
+
+        {reportTab === 'diagnostic' && (
+          <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1">
+            <button
+              type="button"
+              onClick={() => {
+                if (diagMonth === 1) {
+                  setDiagYear((y) => y - 1);
+                  setDiagMonth(12);
+                } else {
+                  setDiagMonth((m) => m - 1);
+                }
+              }}
+              aria-label="Mês anterior"
+              className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="px-3 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 min-w-[135px] text-center">
+              {MONTHS_PT[diagMonth - 1]} {diagYear}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (diagMonth === 12) {
+                  setDiagYear((y) => y + 1);
+                  setDiagMonth(1);
+                } else {
+                  setDiagMonth((m) => m + 1);
+                }
+              }}
+              aria-label="Próximo mês"
+              className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {reportTab === 'overview' && (
+        <>
+          {/* Barra de período e exportação */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-1.5">
           {(
@@ -644,6 +777,279 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onToast }) => {
           </div>
         )}
       </section>
+        </>
+      )}
+
+      {reportTab === 'diagnostic' && (
+        <div id="monthly-diagnostic-panel" className="space-y-6">
+          {/* 4.1 Resumo Financeiro */}
+          <section className="space-y-3">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              Resumo Financeiro — {diagnostic.monthLabel}
+            </h2>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
+              {[
+                { label: 'Entradas', val: diagnostic.summary.totalIncome, cls: 'text-emerald-700 dark:text-emerald-400' },
+                { label: 'Despesas', val: diagnostic.summary.totalExpenses, cls: 'text-red-600 dark:text-red-400' },
+                { label: 'Poupado no mês', val: diagnostic.summary.totalSaved, cls: 'text-sky-700 dark:text-sky-400' },
+                { label: 'Dízimo reservado', val: diagnostic.summary.totalTitheReserved, cls: 'text-amber-700 dark:text-amber-400' },
+                { label: 'Dízimo entregue', val: diagnostic.summary.totalTithePaid, cls: 'text-emerald-700 dark:text-emerald-400' },
+                { label: 'Taxas de envio', val: diagnostic.summary.totalTransferFees, cls: 'text-amber-700 dark:text-amber-400' },
+                { label: 'Saldo disponível', val: diagnostic.summary.endOfMonthAvailable, cls: 'text-slate-900 dark:text-white' },
+              ].map((kpi) => (
+                <div
+                  key={kpi.label}
+                  className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5"
+                >
+                  <p className="text-[11px] text-slate-500">{kpi.label}</p>
+                  <p className={`text-sm sm:text-base font-bold tabular-nums mt-1 ${kpi.cls}`}>
+                    {formatMT(kpi.val)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* 4.4 Interpretação automática baseada em dados reais */}
+          <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+            <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+              Interpretação e Tendências ({diagnostic.monthLabel})
+            </h3>
+            <div className="space-y-2">
+              {diagnostic.insights.map((ins, i) => {
+                const Icon =
+                  ins.severity === 'positive'
+                    ? CheckCircle2
+                    : ins.severity === 'warning'
+                    ? AlertTriangle
+                    : Info;
+                const tone =
+                  ins.severity === 'positive'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                    : ins.severity === 'warning'
+                    ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                    : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200';
+
+                return (
+                  <div
+                    key={i}
+                    className={`rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm flex items-start gap-2.5 ${tone}`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{ins.text}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 4.2 Análise de Despesas */}
+          <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+                  Análise de Despesas vs Mês Anterior
+                </h3>
+                {diagnostic.expensesAnalysis.expensesChangePct !== null && (
+                  <span
+                    className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                      diagnostic.expensesAnalysis.expensesChangePct > 0
+                        ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                        : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    }`}
+                  >
+                    {diagnostic.expensesAnalysis.expensesChangePct > 0 ? '+' : ''}
+                    {diagnostic.expensesAnalysis.expensesChangePct}% vs anterior
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 text-xs">
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 p-3">
+                  <span className="text-slate-500">Planeado (Despesas do mês)</span>
+                  <p className="font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                    {formatMT(diagnostic.expensesAnalysis.plannedExpensesTotal)}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 p-3">
+                  <span className="text-slate-500">Realizado (Total despesas)</span>
+                  <p className="font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                    {formatMT(diagnostic.expensesAnalysis.realExpensesTotal)}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 p-3">
+                  <span className="text-slate-500">Compromissos pagos</span>
+                  <p className="font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                    {diagnostic.expensesAnalysis.commitmentsPaidCount}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 p-3">
+                  <span className="text-slate-500">Compromissos pendentes</span>
+                  <p className="font-bold text-amber-600 dark:text-amber-400 mt-0.5">
+                    {diagnostic.expensesAnalysis.commitmentsPendingCount}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <h4 className="text-xs font-semibold text-slate-500 uppercase">
+                  Maiores categorias de despesa
+                </h4>
+                {diagnostic.expensesAnalysis.topCategories.length === 0 ? (
+                  <p className="text-xs text-slate-400">Sem despesas registadas neste mês.</p>
+                ) : (
+                  diagnostic.expensesAnalysis.topCategories.map((c) => (
+                    <div
+                      key={c.name}
+                      className="flex items-center justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-800 last:border-0"
+                    >
+                      <span className="font-semibold text-slate-800 dark:text-slate-200">{c.name}</span>
+                      <div className="flex items-center gap-2 tabular-nums">
+                        <span className="font-bold text-slate-900 dark:text-white">
+                          {formatMT(c.current)}
+                        </span>
+                        {c.diffPct !== null && (
+                          <span
+                            className={`text-[11px] font-semibold ${
+                              c.diffPct > 0 ? 'text-red-600' : 'text-emerald-600'
+                            }`}
+                          >
+                            ({c.diffPct > 0 ? '+' : ''}
+                            {c.diffPct}%)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+              <div>
+                <h3 className="font-bold text-sm text-slate-900 dark:text-white mb-2">
+                  Despesas Mais Frequentes
+                </h3>
+                {diagnostic.expensesAnalysis.mostFrequent.length === 0 ? (
+                  <p className="text-xs text-slate-400">Sem dados neste mês.</p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {diagnostic.expensesAnalysis.mostFrequent.map((f) => (
+                      <div key={f.label} className="flex items-center justify-between text-xs">
+                        <span className="text-slate-700 dark:text-slate-200 truncate">
+                          {f.label}{' '}
+                          <span className="text-slate-400">({f.count}x)</span>
+                        </span>
+                        <span className="font-bold tabular-nums">{formatMT(f.total)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                <h3 className="font-bold text-sm text-slate-900 dark:text-white mb-2">
+                  Despesas de Maior Valor
+                </h3>
+                {diagnostic.expensesAnalysis.largestExpenses.length === 0 ? (
+                  <p className="text-xs text-slate-400">Sem dados neste mês.</p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {diagnostic.expensesAnalysis.largestExpenses.map((le, i) => (
+                      <div key={i} className="flex items-center justify-between text-xs">
+                        <span className="text-slate-700 dark:text-slate-200 truncate">
+                          {le.description}{' '}
+                          <span className="text-slate-400">
+                            ({le.category} · {formatDateMZ(le.date)})
+                          </span>
+                        </span>
+                        <span className="font-bold tabular-nums text-red-600 dark:text-red-400 shrink-0 ml-2">
+                          {formatMT(le.amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* 4.3 Análise de Poupanças */}
+          <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+                Análise de Poupanças e Objectivos
+              </h3>
+              <span className="text-xs text-slate-500">
+                Realizado no mês:{' '}
+                <strong className="text-emerald-600 dark:text-emerald-400">
+                  {formatMT(diagnostic.savingsAnalysis.realMonthlyTotal)}
+                </strong>{' '}
+                · Planeado:{' '}
+                <strong className="text-slate-800 dark:text-slate-200">
+                  {formatMT(diagnostic.savingsAnalysis.plannedMonthlyTotal)}
+                </strong>
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <h4 className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 uppercase">
+                  Objectivos com contribuições no mês ({diagnostic.savingsAnalysis.goalsWithContributions.length})
+                </h4>
+                {diagnostic.savingsAnalysis.goalsWithContributions.length === 0 ? (
+                  <p className="text-xs text-slate-400">Nenhum objectivo recebeu depósitos neste mês.</p>
+                ) : (
+                  diagnostic.savingsAnalysis.goalsWithContributions.map((g) => (
+                    <div
+                      key={g.name}
+                      className="rounded-xl bg-slate-50 dark:bg-slate-950/60 p-3 flex items-center justify-between text-xs"
+                    >
+                      <div>
+                        <p className="font-bold text-slate-900 dark:text-white">{g.name}</p>
+                        <p className="text-slate-500">
+                          Progresso global: {g.progress}%
+                          {g.plannedMonthly > 0 && ` · Meta mensal: ${formatMT(g.plannedMonthly)}`}
+                        </p>
+                      </div>
+                      <span className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                        +{formatMT(g.amount)}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <h4 className="text-xs font-semibold text-amber-700 dark:text-amber-400 uppercase">
+                  Objectivos sem contribuições no mês ({diagnostic.savingsAnalysis.goalsWithoutContributions.length})
+                </h4>
+                {diagnostic.savingsAnalysis.goalsWithoutContributions.length === 0 ? (
+                  <p className="text-xs text-slate-400">Todos os objectivos activos receberam aportes.</p>
+                ) : (
+                  diagnostic.savingsAnalysis.goalsWithoutContributions.map((g) => (
+                    <div
+                      key={g.name}
+                      className="rounded-xl bg-slate-50 dark:bg-slate-950/60 p-3 flex items-center justify-between text-xs"
+                    >
+                      <div>
+                        <p className="font-bold text-slate-900 dark:text-white">{g.name}</p>
+                        <p className="text-slate-500">Progresso global: {g.progress}%</p>
+                      </div>
+                      {g.plannedMonthly > 0 && (
+                        <span className="text-amber-600 font-semibold tabular-nums">
+                          Previsto: {formatMT(g.plannedMonthly)}
+                        </span>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 };
+

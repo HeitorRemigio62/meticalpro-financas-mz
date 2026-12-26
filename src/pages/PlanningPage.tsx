@@ -10,9 +10,13 @@ import {
   Info,
   ArrowLeftRight,
   ShieldCheck,
+  Calendar,
+  Layers,
 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { SavingsGoalsPanel } from '../components/planning/SavingsGoalsPanel';
+import { CommitmentsCalendarPanel } from '../components/planning/CommitmentsCalendarPanel';
+import { DistributionBudgetPanel } from '../components/planning/DistributionBudgetPanel';
 import {
   formatDateMZ,
   formatMT,
@@ -23,10 +27,17 @@ import {
   sumExact,
   todayISO,
 } from '../lib/money';
-import type { QuickActionType, TransferPurpose } from '../types/finance';
+import type {
+  AppSection,
+  PlannedMonthlyExpense,
+  QuickActionType,
+  TransferPurpose,
+} from '../types/finance';
 
 interface PlanningPageProps {
   onToast: (msg: string) => void;
+  onNavigate?: (section: AppSection) => void;
+  onPayPlannedExpense?: (expense: PlannedMonthlyExpense) => void;
   onOpenQuickAction?: (
     type?: QuickActionType,
     opts?: {
@@ -39,9 +50,20 @@ interface PlanningPageProps {
   ) => void;
 }
 
-type PlanTab = 'tithe' | 'savings' | 'budgets' | 'monthly_plan';
+type PlanTab =
+  | 'tithe'
+  | 'savings'
+  | 'distribution'
+  | 'commitments'
+  | 'budgets'
+  | 'monthly_plan';
 
-export const PlanningPage: React.FC<PlanningPageProps> = ({ onToast, onOpenQuickAction }) => {
+export const PlanningPage: React.FC<PlanningPageProps> = ({
+  onToast,
+  onNavigate,
+  onPayPlannedExpense,
+  onOpenQuickAction,
+}) => {
   const {
     accounts,
     categories,
@@ -282,7 +304,9 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({ onToast, onOpenQuick
           {(
             [
               { id: 'tithe', label: 'Dízimo', icon: HeartHandshake },
-              { id: 'savings', label: 'Poupanças & Objectivos', icon: PiggyBank },
+              { id: 'savings', label: 'Poupanças & Cofres', icon: PiggyBank },
+              { id: 'distribution', label: 'Distribuição Mensal', icon: Layers },
+              { id: 'commitments', label: 'Compromissos', icon: Calendar },
               { id: 'budgets', label: 'Orçamentos Mensais', icon: PieIcon },
               { id: 'monthly_plan', label: 'Planeamento Mensal', icon: CalendarRange },
             ] as const
@@ -718,6 +742,15 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({ onToast, onOpenQuick
          ================================================================ */}
       {tab === 'savings' && (
         <SavingsGoalsPanel onToast={onToast} onOpenQuickAction={onOpenQuickAction} />
+      )}
+
+      {tab === 'distribution' && <DistributionBudgetPanel />}
+
+      {tab === 'commitments' && (
+        <CommitmentsCalendarPanel
+          onPayPlannedExpense={onPayPlannedExpense}
+          onNavigateMonthlyExpenses={onNavigate ? () => onNavigate('despesas_mes') : undefined}
+        />
       )}
 
       {/* ================================================================

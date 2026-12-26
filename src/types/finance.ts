@@ -272,10 +272,103 @@ export interface FinancialPlan {
   expected_income: number;
   planned_tithe: number;
   planned_savings: number;
+  planned_investments: number;
   planned_expenses: number;
+  planned_free: number;
   notes: string;
   created_at: string;
   updated_at: string;
+}
+
+export type DistributionMode = 'percentage' | 'fixed';
+
+export interface IncomeDistributionTemplate {
+  id: string;
+  user_id: string;
+  name: string;
+  mode: DistributionMode;
+  tithe_value: number;
+  expenses_value: number;
+  savings_value: number;
+  investments_value: number;
+  free_value: number;
+  is_default: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface IncomeDistribution {
+  id: string;
+  user_id: string;
+  transaction_id: string;
+  template_id: string | null;
+  year: number;
+  month: number;
+  income_amount: number;
+  tithe_planned: number;
+  expenses_planned: number;
+  savings_planned: number;
+  investments_planned: number;
+  free_planned: number;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type CommitmentFrequency = 'once' | 'weekly' | 'monthly' | 'annual' | 'custom';
+export type CommitmentStatus = 'pending' | 'paid' | 'overdue' | 'cancelled';
+
+export interface FinancialCommitment {
+  id: string;
+  user_id: string;
+  name: string;
+  expected_amount: number;
+  category_id: string | null;
+  due_date: string;
+  frequency: CommitmentFrequency;
+  custom_interval_days: number | null;
+  account_id: string | null;
+  status: CommitmentStatus;
+  paid_transaction_id: string | null;
+  notes: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type PlannedExpenseStatus = 'pending' | 'partial' | 'paid' | 'cancelled';
+export type PlannedRecurrenceFreq = 'once' | 'weekly' | 'monthly' | 'annual';
+
+export interface PlannedMonthlyExpense {
+  id: string;
+  user_id: string;
+  year: number;
+  month: number;
+  commitment_id: string | null;
+  name: string;
+  expected_amount: number;
+  category_id: string | null;
+  due_date: string;
+  planned_account_id: string | null;
+  is_recurring: boolean;
+  recurrence_frequency: PlannedRecurrenceFreq;
+  status: PlannedExpenseStatus;
+  paid_amount: number;
+  remaining_amount: number;
+  payment_count: number;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PlannedExpensePayment {
+  id: string;
+  user_id: string;
+  planned_expense_id: string;
+  transaction_id: string;
+  amount: number;
+  payment_date: string;
+  created_at: string;
 }
 
 export interface RecurringTransaction {
@@ -341,6 +434,9 @@ export interface UserSettings {
   default_tithe_rate: number;
   default_savings_reserve_account_id: string | null;
   default_tithe_reserve_account_id: string | null;
+  next_expected_income_date: string | null;
+  next_expected_income_amount: number;
+  commitment_reminder_days: number;
   low_balance_threshold: number;
   unusual_expense_multiplier: number;
   daily_reminder_enabled: boolean;
@@ -357,6 +453,7 @@ export interface UserSettings {
 export type AppSection =
   | 'inicio'
   | 'movimentacoes'
+  | 'despesas_mes'
   | 'carteiras'
   | 'planeamento'
   | 'relatorios'
@@ -390,4 +487,26 @@ export const SAVINGS_STATUS_LABELS: Record<SavingsGoalStatus, string> = {
   active: 'Em curso',
   completed: 'Concluído',
   paused: 'Pausado',
+};
+
+export const COMMITMENT_FREQUENCY_LABELS: Record<CommitmentFrequency, string> = {
+  once: 'Único',
+  weekly: 'Semanal',
+  monthly: 'Mensal',
+  annual: 'Anual',
+  custom: 'Personalizado',
+};
+
+export const COMMITMENT_STATUS_LABELS: Record<CommitmentStatus, string> = {
+  pending: 'Pendente',
+  paid: 'Pago',
+  overdue: 'Atrasado',
+  cancelled: 'Cancelado',
+};
+
+export const PLANNED_EXPENSE_STATUS_LABELS: Record<PlannedExpenseStatus, string> = {
+  pending: 'Pendente',
+  partial: 'Parcialmente pago',
+  paid: 'Pago',
+  cancelled: 'Cancelado',
 };

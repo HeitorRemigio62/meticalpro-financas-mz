@@ -268,7 +268,7 @@ export const MorePage: React.FC<MorePageProps> = ({ onToast }) => {
               </label>
             ))}
 
-            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
               <div>
                 <label className="block text-xs text-slate-500 mb-1">Horário lembrete diário</label>
                 <input
@@ -285,6 +285,21 @@ export const MorePage: React.FC<MorePageProps> = ({ onToast }) => {
                   inputMode="decimal"
                   value={lowBalanceRaw}
                   onChange={(e) => setLowBalanceRaw(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">Antecedência compromissos (dias)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={30}
+                  value={settings?.commitment_reminder_days ?? 3}
+                  onChange={(e) =>
+                    updateSettings({
+                      commitment_reminder_days: Math.max(0, Math.min(30, Number(e.target.value) || 0)),
+                    })
+                  }
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs tabular-nums"
                 />
               </div>

@@ -17,6 +17,7 @@ import {
 import { useFinance } from '../../context/FinanceContext';
 import { useVoiceInput } from '../../hooks/useVoiceInput';
 import { matchTransferFeeRule } from '../../utils/feeCalculator';
+import { calculateDailySpendingLimit } from '../../lib/dailyLimit';
 import {
   formatMT,
   fromCents,
@@ -31,6 +32,8 @@ import {
   TRANSFER_PURPOSE_LABELS,
   type FeeMode,
   type FeeReserveSource,
+  type IncomeDistributionTemplate,
+  type PlannedMonthlyExpense,
   type QuickActionType,
   type ReservePurpose,
   type TransactionRecord,
@@ -41,6 +44,7 @@ interface QuickActionModalProps {
   initialTab?: QuickActionType;
   editingTransaction?: TransactionRecord | null;
   repeatFrom?: TransactionRecord | null;
+  payingPlannedExpense?: PlannedMonthlyExpense | null;
   defaultAccountId?: string;
   defaultToAccountId?: string;
   defaultTransferPurpose?: TransferPurpose;
@@ -56,6 +60,7 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
   initialTab = 'expense',
   editingTransaction = null,
   repeatFrom = null,
+  payingPlannedExpense = null,
   defaultAccountId,
   defaultToAccountId,
   defaultTransferPurpose = 'normal',
@@ -73,12 +78,19 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
     otherReserveBalances,
     transactions,
     feeRules,
+    distributionTemplates,
+    plannedExpenses,
+    plannedExpensePayments,
+    commitments,
+    recurringTransactions,
     settings,
     createAccount,
     createIncome,
     updateIncome,
     createExpense,
     updateExpense,
+    payPlannedExpense,
+    saveIncomeDistribution,
     createTransfer,
     createCategory,
     createSavingsGoal,
@@ -86,9 +98,11 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
   } = useFinance();
 
   const isEditing = Boolean(editingTransaction);
+  const isPayingPlanned = Boolean(payingPlannedExpense);
   const titheRate = settings?.default_tithe_rate ?? 0.1;
 
   const [tab, setTab] = useState<QuickActionType>(() => {
+    if (payingPlannedExpense) return 'expense';
     if (editingTransaction) {
       return editingTransaction.type === 'income' ? 'income' : 'expense';
     }
@@ -100,33 +114,46 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
 
   // Campos comuns
   const [amountRaw, setAmountRaw] = useState<string>(() => {
+    if (payingPlannedExpense) {
+      const due =
+        payingPlannedExpense.remaining_amount > 0
+          ? payingPlannedExpense.remaining_amount
+          : payingPlannedExpense.expected_amount;
+      return String(due);
+    }
     const src = editingTransaction || repeatFrom;
     if (src) return String(src.amount);
     return defaultAmount && defaultAmount > 0 ? String(defaultAmount) : '';
   });
   const [description, setDescription] = useState<string>(() => {
+    if (payingPlannedExpense) return payingPlannedExpense.name;
     const src = editingTransaction || repeatFrom;
     return src ? src.description : '';
   });
-  const [date, setDate] = useState<string>(() =>
-    editingTransaction ? editingTransaction.transaction_date : todayISO()
-  );
+  const [date, setDate] = useState<string>(() => {
+    if (payingPlannedExpense) return todayISO();
+    return editingTransaction ? editingTransaction.transaction_date : todayISO();
+  });
   const [notes, setNotes] = useState<string>(() => {
+    if (payingPlannedExpense) return payingPlannedExpense.notes || '';
     const src = editingTransaction || repeatFrom;
     return src ? src.notes : '';
   });
 
   // Conta e Categoria (Entrada / Despesa / Poupança)
   const [accountId, setAccountId] = useState<string>(() => {
+    if (payingPlannedExpense) return payingPlannedExpense.planned_account_id ?? '';
     const src = editingTransaction || repeatFrom;
     if (src) return src.account_id;
     if (defaultAccountId) return defaultAccountId;
     return accounts.find((a) => !a.is_reserve_wallet)?.id ?? accounts[0]?.id ?? '';
   });
   const [categoryId, setCategoryId] = useState<string>(() => {
+    if (payingPlannedExpense) return payingPlannedExpense.category_id ?? '';
     const src = editingTransaction || repeatFrom;
     return src?.category_id ?? '';
   });
+  const [confirmOverpay, setConfirmOverpay] = useState(false);
 
   // Dízimo (activado por predefinição nas entradas!)
   const [applyTithe, setApplyTithe] = useState<boolean>(() => {
@@ -135,6 +162,20 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
     return settings?.default_tithe_enabled ?? true;
   });
   const [transferTitheAfterIncome, setTransferTitheAfterIncome] = useState<boolean>(false);
+
+  // Distribuição planeada nas entradas (Secção 1.1)
+  const defaultTemplate = useMemo(
+    () =>
+      distributionTemplates.find((t) => t.is_default) ?? distributionTemplates[0] ?? null,
+    [distributionTemplates]
+  );
+  const [enableDistribution, setEnableDistribution] = useState(false);
+  const [distTemplateId, setDistTemplateId] = useState<string>(() => defaultTemplate?.id ?? '');
+  const [distTitheRaw, setDistTitheRaw] = useState('0');
+  const [distExpensesRaw, setDistExpensesRaw] = useState('0');
+  const [distSavingsRaw, setDistSavingsRaw] = useState('0');
+  const [distInvestmentsRaw, setDistInvestmentsRaw] = useState('0');
+  const [distFreeRaw, setDistFreeRaw] = useState('0');
 
   // Nova categoria inline
   const [showNewCat, setShowNewCat] = useState(false);
@@ -451,6 +492,76 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
   // Cálculo prévio do dízimo na entrada
   const previewTithe = tab === 'income' && applyTithe ? multiplyRateExact(parsedAmount, titheRate) : 0;
   const previewAvailableAdded = tab === 'income' ? subtractExact(parsedAmount, previewTithe) : 0;
+
+  // Distribuição planeada na entrada (Secção 1.1)
+  const applyTemplateValues = (tpl: IncomeDistributionTemplate | null, amount: number) => {
+    if (!tpl || amount <= 0) return;
+    if (tpl.mode === 'fixed') {
+      setDistTitheRaw(String(tpl.tithe_value));
+      setDistExpensesRaw(String(tpl.expenses_value));
+      setDistSavingsRaw(String(tpl.savings_value));
+      setDistInvestmentsRaw(String(tpl.investments_value));
+      setDistFreeRaw(String(tpl.free_value));
+      return;
+    }
+    const tAmt = multiplyRateExact(amount, tpl.tithe_value / 100);
+    const eAmt = multiplyRateExact(amount, tpl.expenses_value / 100);
+    const sAmt = multiplyRateExact(amount, tpl.savings_value / 100);
+    const iAmt = multiplyRateExact(amount, tpl.investments_value / 100);
+    // Ajustar arredondamento de centavos na parcela Dinheiro Livre para soma exacta
+    const fAmt = subtractExact(amount, sumExact([tAmt, eAmt, sAmt, iAmt]));
+    setDistTitheRaw(String(tAmt));
+    setDistExpensesRaw(String(eAmt));
+    setDistSavingsRaw(String(sAmt));
+    setDistInvestmentsRaw(String(iAmt));
+    setDistFreeRaw(String(Math.max(0, fAmt)));
+  };
+
+  const distTithe = parseAmountInput(distTitheRaw);
+  const distExpenses = parseAmountInput(distExpensesRaw);
+  const distSavings = parseAmountInput(distSavingsRaw);
+  const distInvestments = parseAmountInput(distInvestmentsRaw);
+  const distFree = parseAmountInput(distFreeRaw);
+  const distTotal = sumExact([distTithe, distExpenses, distSavings, distInvestments, distFree]);
+  const distDiff = subtractExact(parsedAmount, distTotal);
+
+  // Limite diário para aviso não-bloqueante em novas despesas livres (Secção 2.2)
+  const dailyLimit = useMemo(
+    () =>
+      calculateDailySpendingLimit({
+        accounts,
+        transactions,
+        plannedExpenses,
+        plannedExpensePayments,
+        commitments,
+        recurringTransactions,
+        settings,
+        today: todayISO(),
+      }),
+    [
+      accounts,
+      transactions,
+      plannedExpenses,
+      plannedExpensePayments,
+      commitments,
+      recurringTransactions,
+      settings,
+    ]
+  );
+
+  const expenseDailyLimitWarning = useMemo(() => {
+    if (tab !== 'expense' || isPayingPlanned || isEditing || parsedAmount <= 0) return null;
+    if (dailyLimit.recommendedDailyLimit <= 0) return null;
+    if (toCents(parsedAmount) > toCents(dailyLimit.remainingToday)) {
+      return `Atenção: esta despesa de ${formatMT(parsedAmount)} ultrapassa o seu limite diário restante hoje (${formatMT(dailyLimit.remainingToday)}). Pode continuar se desejar.`;
+    }
+    return null;
+  }, [tab, isPayingPlanned, isEditing, parsedAmount, dailyLimit]);
+
+  const plannedExpenseOverpay = useMemo(() => {
+    if (!payingPlannedExpense || parsedAmount <= 0) return false;
+    return toCents(parsedAmount) > toCents(payingPlannedExpense.remaining_amount);
+  }, [payingPlannedExpense, parsedAmount]);
 
   // Aviso não-bloqueante de saldo insuficiente nas despesas
   const expenseInsufficientWarning = useMemo(() => {
@@ -814,6 +925,11 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
     try {
       if (tab === 'income') {
         if (!accountId) throw new Error('Seleccione a conta de destino.');
+        if (!isEditing && enableDistribution && toCents(distDiff) !== 0) {
+          throw new Error(
+            `A distribuição (${formatMT(distTotal)}) deve corresponder exactamente ao valor recebido (${formatMT(parsedAmount)}). Diferença: ${formatMT(distDiff)}.`
+          );
+        }
         if (isEditing && editingTransaction) {
           const res = await updateIncome({
             transaction_id: editingTransaction.id,
@@ -841,6 +957,19 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
             notes,
             apply_tithe: applyTithe,
           });
+
+          if (enableDistribution && res.transaction_id) {
+            await saveIncomeDistribution({
+              transaction_id: res.transaction_id,
+              template_id: distTemplateId || null,
+              tithe_planned: distTithe,
+              expenses_planned: distExpenses,
+              savings_planned: distSavings,
+              investments_planned: distInvestments,
+              free_planned: distFree,
+            });
+          }
+
           onSuccessToast?.(
             applyTithe
               ? `Entrada de ${formatMT(parsedAmount)} registada (${formatMT(res.tithe_reserved)} reservados para dízimo).`
@@ -870,7 +999,27 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
         }
       } else if (tab === 'expense') {
         if (!accountId) throw new Error('A selecção da conta ou carteira de origem é obrigatória.');
-        if (isEditing && editingTransaction) {
+        if (payingPlannedExpense) {
+          if (plannedExpenseOverpay && !confirmOverpay) {
+            throw new Error(
+              'O valor introduzido ultrapassa o valor pendente desta despesa planeada. Confirme o excedente abaixo para prosseguir.'
+            );
+          }
+          await payPlannedExpense({
+            planned_expense_id: payingPlannedExpense.id,
+            account_id: accountId,
+            category_id: categoryId || null,
+            amount: parsedAmount,
+            description: description.trim() || payingPlannedExpense.name,
+            payment_date: date,
+            notes,
+            confirm_overpay: plannedExpenseOverpay,
+            idempotency_key: crypto.randomUUID(),
+          });
+          onSuccessToast?.(
+            `Pagamento de ${formatMT(parsedAmount)} registado para "${payingPlannedExpense.name}"!`
+          );
+        } else if (isEditing && editingTransaction) {
           await updateExpense({
             transaction_id: editingTransaction.id,
             account_id: accountId,
@@ -1032,14 +1181,18 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div>
             <h2 className="font-bold text-base text-slate-900 dark:text-white">
-              {isEditing
+              {isPayingPlanned
+                ? `Pagar despesa do mês: ${payingPlannedExpense?.name}`
+                : isEditing
                 ? tab === 'income'
                   ? 'Editar entrada'
                   : 'Editar despesa'
                 : 'Nova movimentação'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Registo rápido e integrado em Meticais (MT)
+              {isPayingPlanned
+                ? `Previsto: ${formatMT(payingPlannedExpense?.expected_amount ?? 0)} · Pendente: ${formatMT(payingPlannedExpense?.remaining_amount ?? 0)}`
+                : 'Registo rápido e integrado em Meticais (MT)'}
             </p>
           </div>
           <button
@@ -1052,7 +1205,7 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
         </div>
 
         {/* Selector de tipo (4 acções rápidas: Entrada, Despesa, Transferência, Poupança) */}
-        {!isEditing && (
+        {!isEditing && !isPayingPlanned && (
           <div className="px-5 pt-4">
             <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80">
               <button
@@ -1524,6 +1677,9 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
                       onChange={(e) => setAccountId(e.target.value)}
                       className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0f2544]"
                     >
+                      {(!accountId || isPayingPlanned) && (
+                        <option value="">-- Seleccione a carteira --</option>
+                      )}
                       {accounts.map((acc) => (
                         <option key={acc.id} value={acc.id}>
                           {acc.name} (Disp.: {formatMT(acc.available_balance)})
@@ -1581,63 +1737,240 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
                 )}
 
                 {tab === 'income' && (
-                  <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 space-y-2.5">
-                    <label className="flex items-center justify-between gap-3 cursor-pointer">
-                      <div>
-                        <span className="text-sm font-semibold text-slate-900 dark:text-white block">
-                          Aplicar dízimo de {(titheRate * 100).toFixed(0)}%
-                        </span>
-                        <span className="text-xs text-slate-600 dark:text-slate-400">
-                          Reserva associada a esta conta sem alterar o saldo real.
-                        </span>
-                      </div>
-                      <input
-                        id="quick-apply-tithe"
-                        type="checkbox"
-                        checked={applyTithe}
-                        onChange={(e) => setApplyTithe(e.target.checked)}
-                        className="w-5 h-5 accent-[#0f2544] rounded cursor-pointer"
-                      />
-                    </label>
-
-                    {parsedAmount > 0 && (
-                      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-emerald-200/70 dark:border-emerald-900/50 text-xs">
+                  <div className="space-y-3">
+                    <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 space-y-2.5">
+                      <label className="flex items-center justify-between gap-3 cursor-pointer">
                         <div>
-                          <span className="text-slate-500 block">Recebido</span>
-                          <span className="font-bold tabular-nums text-slate-900 dark:text-white">
-                            {formatMT(parsedAmount)}
+                          <span className="text-sm font-semibold text-slate-900 dark:text-white block">
+                            Aplicar dízimo de {(titheRate * 100).toFixed(0)}%
+                          </span>
+                          <span className="text-xs text-slate-600 dark:text-slate-400">
+                            Reserva associada a esta conta sem alterar o saldo real.
                           </span>
                         </div>
-                        <div>
-                          <span className="text-slate-500 block">Dízimo reservado</span>
-                          <span className="font-bold tabular-nums text-amber-700 dark:text-amber-400">
-                            {formatMT(previewTithe)}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-slate-500 block">Disponível</span>
-                          <span className="font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
-                            {formatMT(previewAvailableAdded)}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Possibilidade de transferir o dízimo gerado para a carteira específica de dízimo (Parte 5.1) */}
-                    {!isEditing && applyTithe && previewTithe > 0 && accounts.length > 1 && (
-                      <label className="flex items-center gap-2 pt-2 border-t border-emerald-200/70 dark:border-emerald-900/50 text-xs font-medium text-emerald-900 dark:text-emerald-200 cursor-pointer">
                         <input
+                          id="quick-apply-tithe"
                           type="checkbox"
-                          checked={transferTitheAfterIncome}
-                          onChange={(e) => setTransferTitheAfterIncome(e.target.checked)}
-                          className="accent-[#0f2544]"
+                          checked={applyTithe}
+                          onChange={(e) => setApplyTithe(e.target.checked)}
+                          className="w-5 h-5 accent-[#0f2544] rounded cursor-pointer"
                         />
-                        <span>
-                          Após guardar, transferir {formatMT(previewTithe)} para{' '}
-                          {accounts.find((a) => a.id === titheTargetAccountId)?.name ?? 'carteira de dízimo'}
-                        </span>
                       </label>
+
+                      {parsedAmount > 0 && (
+                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-emerald-200/70 dark:border-emerald-900/50 text-xs">
+                          <div>
+                            <span className="text-slate-500 block">Recebido</span>
+                            <span className="font-bold tabular-nums text-slate-900 dark:text-white">
+                              {formatMT(parsedAmount)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 block">Dízimo reservado</span>
+                            <span className="font-bold tabular-nums text-amber-700 dark:text-amber-400">
+                              {formatMT(previewTithe)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 block">Disponível</span>
+                            <span className="font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                              {formatMT(previewAvailableAdded)}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Possibilidade de transferir o dízimo gerado para a carteira específica de dízimo (Parte 5.1) */}
+                      {!isEditing && applyTithe && previewTithe > 0 && accounts.length > 1 && (
+                        <label className="flex items-center gap-2 pt-2 border-t border-emerald-200/70 dark:border-emerald-900/50 text-xs font-medium text-emerald-900 dark:text-emerald-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={transferTitheAfterIncome}
+                            onChange={(e) => setTransferTitheAfterIncome(e.target.checked)}
+                            className="accent-[#0f2544]"
+                          />
+                          <span>
+                            Após guardar, transferir {formatMT(previewTithe)} para{' '}
+                            {accounts.find((a) => a.id === titheTargetAccountId)?.name ?? 'carteira de dízimo'}
+                          </span>
+                        </label>
+                      )}
+                    </div>
+
+                    {/* Planeamento e Distribuição Automática da Entrada (Secção 1.1) */}
+                    {!isEditing && (
+                      <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 space-y-3">
+                        <label className="flex items-center justify-between gap-2 cursor-pointer text-xs font-semibold text-slate-800 dark:text-slate-100">
+                          <span>Distribuir entrada no orçamento mensal (apenas planeamento)</span>
+                          <input
+                            id="quick-enable-distribution"
+                            type="checkbox"
+                            checked={enableDistribution}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setEnableDistribution(checked);
+                              if (checked && parsedAmount > 0) {
+                                const tpl =
+                                  distributionTemplates.find((t) => t.id === distTemplateId) ??
+                                  defaultTemplate;
+                                if (tpl) {
+                                  setDistTemplateId(tpl.id);
+                                  applyTemplateValues(tpl, parsedAmount);
+                                } else {
+                                  const t = applyTithe ? previewTithe : 0;
+                                  const rest = subtractExact(parsedAmount, t);
+                                  const exp = multiplyRateExact(rest, 0.5);
+                                  const sav = multiplyRateExact(rest, 0.25);
+                                  const inv = multiplyRateExact(rest, 0.1);
+                                  const free = subtractExact(parsedAmount, sumExact([t, exp, sav, inv]));
+                                  setDistTitheRaw(String(t));
+                                  setDistExpensesRaw(String(exp));
+                                  setDistSavingsRaw(String(sav));
+                                  setDistInvestmentsRaw(String(inv));
+                                  setDistFreeRaw(String(Math.max(0, free)));
+                                }
+                              }
+                            }}
+                            className="w-4 h-4 accent-[#0f2544] cursor-pointer"
+                          />
+                        </label>
+
+                        {enableDistribution && (
+                          <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+                            {distributionTemplates.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <select
+                                  value={distTemplateId}
+                                  onChange={(e) => {
+                                    setDistTemplateId(e.target.value);
+                                    const tpl =
+                                      distributionTemplates.find((t) => t.id === e.target.value) ?? null;
+                                    if (tpl && parsedAmount > 0) applyTemplateValues(tpl, parsedAmount);
+                                  }}
+                                  className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                                >
+                                  <option value="">Personalizado</option>
+                                  {distributionTemplates.map((t) => (
+                                    <option key={t.id} value={t.id}>
+                                      Modelo: {t.name} ({t.mode === 'percentage' ? '%' : 'MT'})
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const tpl =
+                                      distributionTemplates.find((t) => t.id === distTemplateId) ?? null;
+                                    if (tpl && parsedAmount > 0) applyTemplateValues(tpl, parsedAmount);
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                                >
+                                  Recalcular
+                                </button>
+                              </div>
+                            )}
+
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                              <div>
+                                <label className="block text-[11px] text-slate-500 mb-0.5">Dízimo (MT)</label>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={distTitheRaw}
+                                  onChange={(e) => setDistTitheRaw(e.target.value)}
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] text-slate-500 mb-0.5">Despesas (MT)</label>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={distExpensesRaw}
+                                  onChange={(e) => setDistExpensesRaw(e.target.value)}
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] text-slate-500 mb-0.5">Poupanças (MT)</label>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={distSavingsRaw}
+                                  onChange={(e) => setDistSavingsRaw(e.target.value)}
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] text-slate-500 mb-0.5">Investimentos (MT)</label>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={distInvestmentsRaw}
+                                  onChange={(e) => setDistInvestmentsRaw(e.target.value)}
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] text-slate-500 mb-0.5">Dinheiro livre (MT)</label>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={distFreeRaw}
+                                  onChange={(e) => setDistFreeRaw(e.target.value)}
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums"
+                                />
+                              </div>
+                            </div>
+
+                            <div
+                              className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold flex justify-between ${
+                                toCents(distDiff) === 0
+                                  ? 'bg-emerald-100/70 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                  : 'bg-amber-100/70 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                              }`}
+                            >
+                              <span>Total distribuído: {formatMT(distTotal)}</span>
+                              <span>
+                                {toCents(distDiff) === 0
+                                  ? 'Exacto ✓'
+                                  : distDiff > 0
+                                  ? `Falta alocar: ${formatMT(distDiff)}`
+                                  : `Excedente: ${formatMT(Math.abs(distDiff))}`}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     )}
+                  </div>
+                )}
+
+                {plannedExpenseOverpay && payingPlannedExpense && (
+                  <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 space-y-2 text-xs text-amber-900 dark:text-amber-200">
+                    <p className="font-semibold">
+                      O valor ({formatMT(parsedAmount)}) ultrapassa o valor pendente planeado (
+                      {formatMT(payingPlannedExpense.remaining_amount)}). Deseja registar mesmo assim e actualizar o realizado?
+                    </p>
+                    <label className="flex items-center gap-2 font-bold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={confirmOverpay}
+                        onChange={(e) => setConfirmOverpay(e.target.checked)}
+                        className="accent-amber-700"
+                      />
+                      <span>Confirmo o pagamento acima do valor previsto</span>
+                    </label>
+                  </div>
+                )}
+
+                {expenseDailyLimitWarning && (
+                  <div
+                    role="alert"
+                    className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200"
+                  >
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>{expenseDailyLimitWarning}</span>
                   </div>
                 )}
 

@@ -14,6 +14,8 @@ import {
   Landmark,
   PiggyBank,
   Plus,
+  Gauge,
+  Bell,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -26,6 +28,8 @@ import {
   Legend,
 } from 'recharts';
 import { useFinance } from '../context/FinanceContext';
+import { calculateDailySpendingLimit } from '../lib/dailyLimit';
+import { getUpcomingCommitments } from '../lib/commitments';
 import {
   formatDateMZ,
   formatMT,
@@ -82,6 +86,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     savingsGoals,
     savingsGoalAccounts,
     recurringTransactions,
+    plannedExpenses,
+    plannedExpensePayments,
+    commitments,
+    settings,
+    updateSettings,
     confirmRecurring,
   } = useFinance();
 
@@ -92,6 +101,45 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   });
   const [customEnd, setCustomEnd] = useState<string>(() => todayISO());
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [editingNextIncomeDate, setEditingNextIncomeDate] = useState(false);
+  const [manualIncomeDate, setManualIncomeDate] = useState(settings?.next_expected_income_date ?? '');
+
+  const todayStr = todayISO();
+
+  const dailyLimit = useMemo(
+    () =>
+      calculateDailySpendingLimit({
+        accounts,
+        transactions,
+        plannedExpenses,
+        plannedExpensePayments,
+        commitments,
+        recurringTransactions,
+        settings,
+        today: todayStr,
+      }),
+    [
+      accounts,
+      transactions,
+      plannedExpenses,
+      plannedExpensePayments,
+      commitments,
+      recurringTransactions,
+      settings,
+      todayStr,
+    ]
+  );
+
+  const upcomingCommitments = useMemo(
+    () =>
+      getUpcomingCommitments(
+        commitments,
+        plannedExpenses,
+        todayStr,
+        settings?.commitment_reminder_days ?? 3
+      ),
+    [commitments, plannedExpenses, todayStr, settings?.commitment_reminder_days]
+  );
 
   const period = useMemo(
     () => getPeriodRange(preset, customStart, customEnd),
@@ -416,6 +464,225 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <RotateCcw className="w-4 h-4 text-slate-500 shrink-0" />
           Repetir última
         </button>
+      </div>
+
+      {/* SECÇÃO LIMITE DIÁRIO E COMPROMISSOS PRÓXIMOS */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <section
+          id="dashboard-daily-limit"
+          className="xl:col-span-7 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  dailyLimit.status === 'exceeded'
+                    ? 'bg-red-50 dark:bg-red-950/50 text-red-600'
+                    : dailyLimit.status === 'warning'
+                    ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-600'
+                    : 'bg-sky-50 dark:bg-sky-950/50 text-[#0f2544] dark:text-sky-400'
+                }`}
+              >
+                <Gauge className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="font-bold text-base text-slate-900 dark:text-white">
+                  Limite de Gastos Diários
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {dailyLimit.daysUntilNextIncome} dia(s) até{' '}
+                  <strong>{formatDateMZ(dailyLimit.nextIncomeDate)}</strong>{' '}
+                  <span className="text-[11px]">
+                    (
+                    {dailyLimit.nextIncomeSource === 'manual'
+                      ? 'data manual'
+                      : dailyLimit.nextIncomeSource === 'recurring_income'
+                      ? 'próxima entrada recorrente'
+                      : 'estimativa fim do mês'}
+                    )
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                  dailyLimit.status === 'exceeded'
+                    ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                    : dailyLimit.status === 'warning'
+                    ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                    : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                }`}
+              >
+                {dailyLimit.status === 'exceeded'
+                  ? 'Limite ultrapassado'
+                  : dailyLimit.status === 'warning'
+                  ? 'Atenção (80%+)'
+                  : 'Dentro do limite'}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setManualIncomeDate(settings?.next_expected_income_date ?? dailyLimit.nextIncomeDate);
+                  setEditingNextIncomeDate((v) => !v);
+                }}
+                className="text-xs font-semibold text-navy-700 dark:text-sky-400 hover:underline cursor-pointer"
+              >
+                {editingNextIncomeDate ? 'Fechar' : 'Alterar data'}
+              </button>
+            </div>
+          </div>
+
+          {editingNextIncomeDate && (
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2 text-xs">
+              <label className="font-semibold text-slate-600 dark:text-slate-300">
+                Próxima entrada prevista:
+              </label>
+              <input
+                type="date"
+                value={manualIncomeDate}
+                onChange={(e) => setManualIncomeDate(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  await updateSettings({
+                    next_expected_income_date: manualIncomeDate || null,
+                  });
+                  setEditingNextIncomeDate(false);
+                  onToast('Data de referência do limite diário actualizada.');
+                }}
+                className="px-3 py-1.5 rounded-lg bg-[#0f2544] text-white font-semibold"
+              >
+                Guardar
+              </button>
+              {settings?.next_expected_income_date && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await updateSettings({ next_expected_income_date: null });
+                    setManualIncomeDate('');
+                    setEditingNextIncomeDate(false);
+                    onToast('Data manual removida; cálculo automático activo.');
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                >
+                  Limpar
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 p-3">
+              <span className="text-[11px] text-slate-500">Recomendado / dia</span>
+              <p id="kpi-daily-limit" className="text-base sm:text-lg font-bold tabular-nums text-slate-900 dark:text-white">
+                {formatMT(dailyLimit.recommendedDailyLimit)}
+              </p>
+            </div>
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 p-3">
+              <span className="text-[11px] text-slate-500">Gasto livre hoje</span>
+              <p className="text-base sm:text-lg font-bold tabular-nums text-slate-900 dark:text-white">
+                {formatMT(dailyLimit.discretionarySpentToday)}
+              </p>
+            </div>
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 p-3">
+              <span className="text-[11px] text-slate-500">Restante hoje</span>
+              <p
+                className={`text-base sm:text-lg font-bold tabular-nums ${
+                  dailyLimit.remainingToday < 0
+                    ? 'text-red-600 dark:text-red-400'
+                    : 'text-emerald-600 dark:text-emerald-400'
+                }`}
+              >
+                {formatMT(dailyLimit.remainingToday)}
+              </p>
+            </div>
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 p-3">
+              <span className="text-[11px] text-slate-500">Média últimos 7 dias</span>
+              <p className="text-base sm:text-lg font-bold tabular-nums text-slate-900 dark:text-white">
+                {formatMT(dailyLimit.avgLast7Days)}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-1">
+            <span>
+              Compromissos/despesas pendentes até {formatDateMZ(dailyLimit.nextIncomeDate)}:{' '}
+              <strong className="text-slate-700 dark:text-slate-300">
+                {formatMT(dailyLimit.totalPendingObligations)}
+              </strong>{' '}
+              (saldo livre após obrigações: {formatMT(dailyLimit.spendableTotal)})
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigate('despesas_mes')}
+              className="font-semibold text-navy-700 dark:text-sky-400 hover:underline cursor-pointer"
+            >
+              Despesas do mês →
+            </button>
+          </div>
+        </section>
+
+        <section
+          id="dashboard-upcoming-commitments"
+          className="xl:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between gap-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 flex items-center justify-center shrink-0">
+                <Bell className="w-4.5 h-4.5" />
+              </div>
+              <div>
+                <h2 className="font-bold text-sm text-slate-900 dark:text-white">
+                  Próximos Compromissos
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Janela de {settings?.commitment_reminder_days ?? 3} dia(s) + atrasados
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('planeamento')}
+              className="text-xs font-semibold text-navy-700 dark:text-sky-400 hover:underline cursor-pointer"
+            >
+              Calendário →
+            </button>
+          </div>
+
+          {upcomingCommitments.length === 0 ? (
+            <p className="text-xs text-slate-500 py-4 text-center">
+              Nenhum compromisso a vencer nos próximos {settings?.commitment_reminder_days ?? 3} dias.
+            </p>
+          ) : (
+            <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
+              {upcomingCommitments.slice(0, 5).map((occ) => (
+                <div
+                  key={`${occ.commitment.id}-${occ.occurrenceDate}`}
+                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-900 dark:text-white truncate">
+                      {occ.commitment.name}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {formatDateMZ(occ.occurrenceDate)}{' '}
+                      {occ.effectiveStatus === 'overdue' && (
+                        <span className="text-red-600 font-semibold">• Atrasado</span>
+                      )}
+                    </p>
+                  </div>
+                  <span className="font-bold tabular-nums text-slate-800 dark:text-slate-100 shrink-0">
+                    {formatMT(occ.commitment.expected_amount)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
 
       {/* SECÇÃO POUPANÇAS NO DASHBOARD (Quanto poupei e quanto falta) */}

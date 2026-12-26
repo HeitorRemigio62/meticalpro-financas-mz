@@ -8,14 +8,23 @@ import type {
   AuditLog,
   BackupRecord,
   BudgetCategory,
+  CommitmentFrequency,
+  CommitmentStatus,
+  DistributionMode,
   FeeMode,
   FeeReserveSource,
   FeeRuleType,
+  FinancialCommitment,
   FinancialPlan,
+  IncomeDistribution,
+  IncomeDistributionTemplate,
   MonthlyBudget,
   NotificationItem,
   OtherReserveAllocation,
   OtherReserveBalance,
+  PlannedExpensePayment,
+  PlannedMonthlyExpense,
+  PlannedRecurrenceFreq,
   RecurringTransaction,
   ReservePurpose,
   SavingsAllocation,
@@ -52,6 +61,11 @@ interface FinanceContextValue {
   savingsAllocations: SavingsAllocation[];
   otherReserveBalances: OtherReserveBalance[];
   otherReserveAllocations: OtherReserveAllocation[];
+  distributionTemplates: IncomeDistributionTemplate[];
+  incomeDistributions: IncomeDistribution[];
+  commitments: FinancialCommitment[];
+  plannedExpenses: PlannedMonthlyExpense[];
+  plannedExpensePayments: PlannedExpensePayment[];
   monthlyBudgets: MonthlyBudget[];
   budgetCategories: BudgetCategory[];
   financialPlans: FinancialPlan[];
@@ -101,7 +115,7 @@ interface FinanceContextValue {
     transaction_date: string;
     notes?: string;
     apply_tithe: boolean;
-  }) => Promise<{ tithe_reserved: number; available_added: number }>;
+  }) => Promise<{ transaction_id: string; tithe_reserved: number; available_added: number }>;
   updateIncome: (payload: {
     transaction_id: string;
     account_id: string;
@@ -252,6 +266,111 @@ interface FinanceContextValue {
     idempotency_key?: string;
   }) => Promise<void>;
 
+  // Distribuições de Entradas & Modelos
+  saveDistributionTemplate: (payload: {
+    id?: string;
+    name: string;
+    mode: DistributionMode;
+    tithe_value: number;
+    expenses_value: number;
+    savings_value: number;
+    investments_value: number;
+    free_value: number;
+    is_default?: boolean;
+  }) => Promise<void>;
+  deleteDistributionTemplate: (id: string) => Promise<void>;
+  saveIncomeDistribution: (payload: {
+    transaction_id: string;
+    template_id?: string | null;
+    tithe_planned: number;
+    expenses_planned: number;
+    savings_planned: number;
+    investments_planned: number;
+    free_planned: number;
+    notes?: string;
+  }) => Promise<void>;
+
+  // Compromissos Financeiros
+  createCommitment: (payload: {
+    name: string;
+    expected_amount: number;
+    category_id: string | null;
+    due_date: string;
+    frequency: CommitmentFrequency;
+    custom_interval_days?: number | null;
+    account_id?: string | null;
+    notes?: string;
+  }) => Promise<string | undefined>;
+  updateCommitment: (
+    id: string,
+    payload: Partial<{
+      name: string;
+      expected_amount: number;
+      category_id: string | null;
+      due_date: string;
+      frequency: CommitmentFrequency;
+      custom_interval_days: number | null;
+      account_id: string | null;
+      status: CommitmentStatus;
+      notes: string;
+      is_active: boolean;
+    }>
+  ) => Promise<void>;
+  deleteCommitment: (id: string) => Promise<void>;
+  sendCommitmentToPlannedExpenses: (payload: {
+    commitment: FinancialCommitment;
+    year: number;
+    month: number;
+    due_date: string;
+  }) => Promise<void>;
+
+  // Despesas do Mês
+  createPlannedExpense: (payload: {
+    year: number;
+    month: number;
+    name: string;
+    expected_amount: number;
+    category_id: string | null;
+    due_date: string;
+    planned_account_id?: string | null;
+    is_recurring?: boolean;
+    recurrence_frequency?: PlannedRecurrenceFreq;
+    notes?: string;
+  }) => Promise<string | undefined>;
+  updatePlannedExpense: (
+    id: string,
+    payload: Partial<{
+      name: string;
+      expected_amount: number;
+      category_id: string | null;
+      due_date: string;
+      planned_account_id: string | null;
+      is_recurring: boolean;
+      recurrence_frequency: PlannedRecurrenceFreq;
+      notes: string;
+    }>
+  ) => Promise<void>;
+  cancelPlannedExpense: (id: string) => Promise<void>;
+  deletePlannedExpense: (id: string) => Promise<void>;
+  payPlannedExpense: (payload: {
+    planned_expense_id: string;
+    account_id: string;
+    category_id: string | null;
+    amount: number;
+    description: string;
+    payment_date: string;
+    notes?: string;
+    confirm_overpay?: boolean;
+    idempotency_key?: string;
+  }) => Promise<void>;
+  copyPlannedExpensesToMonth: (payload: {
+    from_year: number;
+    from_month: number;
+    to_year: number;
+    to_month: number;
+    only_recurring?: boolean;
+  }) => Promise<number>;
+
   // Orçamentos & Planeamento
   saveBudgetCategoryLimit: (payload: {
     year: number;
@@ -266,7 +385,9 @@ interface FinanceContextValue {
     expected_income: number;
     planned_tithe: number;
     planned_savings: number;
+    planned_investments?: number;
     planned_expenses: number;
+    planned_free?: number;
     notes?: string;
   }) => Promise<void>;
 
@@ -331,6 +452,11 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [savingsAllocations, setSavingsAllocations] = useState<SavingsAllocation[]>([]);
   const [otherReserveBalances, setOtherReserveBalances] = useState<OtherReserveBalance[]>([]);
   const [otherReserveAllocations, setOtherReserveAllocations] = useState<OtherReserveAllocation[]>([]);
+  const [distributionTemplates, setDistributionTemplates] = useState<IncomeDistributionTemplate[]>([]);
+  const [incomeDistributions, setIncomeDistributions] = useState<IncomeDistribution[]>([]);
+  const [commitments, setCommitments] = useState<FinancialCommitment[]>([]);
+  const [plannedExpenses, setPlannedExpenses] = useState<PlannedMonthlyExpense[]>([]);
+  const [plannedExpensePayments, setPlannedExpensePayments] = useState<PlannedExpensePayment[]>([]);
   const [monthlyBudgets, setMonthlyBudgets] = useState<MonthlyBudget[]>([]);
   const [budgetCategories, setBudgetCategories] = useState<BudgetCategory[]>([]);
   const [financialPlans, setFinancialPlans] = useState<FinancialPlan[]>([]);
@@ -366,6 +492,11 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
           allocRes,
           otherBalRes,
           otherAllocRes,
+          distTplRes,
+          incDistRes,
+          commitmentsRes,
+          plannedExpRes,
+          plannedPayRes,
           budgetsRes,
           budgetCatsRes,
           plansRes,
@@ -389,6 +520,11 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
           supabase.from('savings_allocations').select('*').order('allocation_date', { ascending: false }).order('created_at', { ascending: false }),
           supabase.from('v_other_reserve_balances').select('*'),
           supabase.from('other_reserve_allocations').select('*').order('allocation_date', { ascending: false }).order('created_at', { ascending: false }),
+          supabase.from('income_distribution_templates').select('*').order('name'),
+          supabase.from('income_distributions').select('*').order('created_at', { ascending: false }),
+          supabase.from('financial_commitments').select('*').order('due_date'),
+          supabase.from('v_planned_monthly_expenses').select('*').order('due_date'),
+          supabase.from('planned_expense_payments').select('*').order('payment_date', { ascending: false }),
           supabase.from('monthly_budgets').select('*').order('year', { ascending: false }).order('month', { ascending: false }),
           supabase.from('budget_categories').select('*'),
           supabase.from('financial_plans').select('*').order('year', { ascending: false }).order('month', { ascending: false }),
@@ -512,6 +648,48 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setOtherReserveAllocations(
           (otherAllocRes.data ?? []).map((r) => ({ ...r, amount: num(r.amount) })) as OtherReserveAllocation[]
         );
+        setDistributionTemplates(
+          (distTplRes.data ?? []).map((r) => ({
+            ...r,
+            tithe_value: num(r.tithe_value),
+            expenses_value: num(r.expenses_value),
+            savings_value: num(r.savings_value),
+            investments_value: num(r.investments_value),
+            free_value: num(r.free_value),
+          })) as IncomeDistributionTemplate[]
+        );
+        setIncomeDistributions(
+          (incDistRes.data ?? []).map((r) => ({
+            ...r,
+            income_amount: num(r.income_amount),
+            tithe_planned: num(r.tithe_planned),
+            expenses_planned: num(r.expenses_planned),
+            savings_planned: num(r.savings_planned),
+            investments_planned: num(r.investments_planned),
+            free_planned: num(r.free_planned),
+          })) as IncomeDistribution[]
+        );
+        setCommitments(
+          (commitmentsRes.data ?? []).map((r) => ({
+            ...r,
+            expected_amount: num(r.expected_amount),
+          })) as FinancialCommitment[]
+        );
+        setPlannedExpenses(
+          (plannedExpRes.data ?? []).map((r) => ({
+            ...r,
+            expected_amount: num(r.expected_amount),
+            paid_amount: num(r.paid_amount),
+            remaining_amount: num(r.remaining_amount),
+            payment_count: Number(r.payment_count ?? 0),
+          })) as PlannedMonthlyExpense[]
+        );
+        setPlannedExpensePayments(
+          (plannedPayRes.data ?? []).map((r) => ({
+            ...r,
+            amount: num(r.amount),
+          })) as PlannedExpensePayment[]
+        );
         setMonthlyBudgets(
           (budgetsRes.data ?? []).map((r) => ({
             ...r,
@@ -530,7 +708,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
             expected_income: num(r.expected_income),
             planned_tithe: num(r.planned_tithe),
             planned_savings: num(r.planned_savings),
+            planned_investments: num(r.planned_investments),
             planned_expenses: num(r.planned_expenses),
+            planned_free: num(r.planned_free),
           })) as FinancialPlan[]
         );
         setRecurringTransactions(
@@ -546,6 +726,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
             default_tithe_rate: num(settingsRes.data.default_tithe_rate),
             default_savings_reserve_account_id: settingsRes.data.default_savings_reserve_account_id || null,
             default_tithe_reserve_account_id: settingsRes.data.default_tithe_reserve_account_id || null,
+            next_expected_income_date: settingsRes.data.next_expected_income_date || null,
+            next_expected_income_amount: num(settingsRes.data.next_expected_income_amount),
+            commitment_reminder_days: Number(settingsRes.data.commitment_reminder_days ?? 3),
             low_balance_threshold: num(settingsRes.data.low_balance_threshold),
             unusual_expense_multiplier: num(settingsRes.data.unusual_expense_multiplier),
           };
@@ -721,6 +904,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (err) throw new Error(err.message);
     await refreshAll();
     return {
+      transaction_id: (data?.transaction?.id as string) ?? '',
       tithe_reserved: num(data?.tithe_reserved),
       available_added: num(data?.available_added),
     };
@@ -1153,7 +1337,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     expected_income: number;
     planned_tithe: number;
     planned_savings: number;
+    planned_investments?: number;
     planned_expenses: number;
+    planned_free?: number;
     notes?: string;
   }) => {
     if (!user) throw new Error('Sessão inválida.');
@@ -1165,13 +1351,313 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         expected_income: payload.expected_income,
         planned_tithe: payload.planned_tithe,
         planned_savings: payload.planned_savings,
+        planned_investments: payload.planned_investments ?? 0,
         planned_expenses: payload.planned_expenses,
+        planned_free: payload.planned_free ?? 0,
         notes: payload.notes ?? '',
       },
       { onConflict: 'user_id,year,month' }
     );
     if (err) throw new Error(err.message);
     await refreshAll();
+  };
+
+  // --- MODELOS E DISTRIBUIÇÕES DE ENTRADAS ---
+  const saveDistributionTemplate = async (payload: {
+    id?: string;
+    name: string;
+    mode: DistributionMode;
+    tithe_value: number;
+    expenses_value: number;
+    savings_value: number;
+    investments_value: number;
+    free_value: number;
+    is_default?: boolean;
+  }) => {
+    if (!user) throw new Error('Sessão inválida.');
+    const row = {
+      user_id: user.id,
+      name: payload.name.trim(),
+      mode: payload.mode,
+      tithe_value: payload.tithe_value,
+      expenses_value: payload.expenses_value,
+      savings_value: payload.savings_value,
+      investments_value: payload.investments_value,
+      free_value: payload.free_value,
+      is_default: Boolean(payload.is_default),
+    };
+    if (payload.is_default) {
+      await supabase
+        .from('income_distribution_templates')
+        .update({ is_default: false })
+        .eq('user_id', user.id);
+    }
+    const { error: err } = payload.id
+      ? await supabase.from('income_distribution_templates').update(row).eq('id', payload.id)
+      : await supabase.from('income_distribution_templates').insert(row);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const deleteDistributionTemplate = async (id: string) => {
+    const { error: err } = await supabase
+      .from('income_distribution_templates')
+      .delete()
+      .eq('id', id);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const saveIncomeDistribution = async (payload: {
+    transaction_id: string;
+    template_id?: string | null;
+    tithe_planned: number;
+    expenses_planned: number;
+    savings_planned: number;
+    investments_planned: number;
+    free_planned: number;
+    notes?: string;
+  }) => {
+    const { error: err } = await supabase.rpc('save_income_distribution', {
+      p_transaction_id: payload.transaction_id,
+      p_template_id: payload.template_id ?? null,
+      p_tithe_planned: payload.tithe_planned,
+      p_expenses_planned: payload.expenses_planned,
+      p_savings_planned: payload.savings_planned,
+      p_investments_planned: payload.investments_planned,
+      p_free_planned: payload.free_planned,
+      p_notes: payload.notes ?? '',
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  // --- COMPROMISSOS FINANCEIROS ---
+  const createCommitment = async (payload: {
+    name: string;
+    expected_amount: number;
+    category_id: string | null;
+    due_date: string;
+    frequency: CommitmentFrequency;
+    custom_interval_days?: number | null;
+    account_id?: string | null;
+    notes?: string;
+  }) => {
+    if (!user) throw new Error('Sessão inválida.');
+    const { data, error: err } = await supabase
+      .from('financial_commitments')
+      .insert({
+        user_id: user.id,
+        name: payload.name.trim(),
+        expected_amount: payload.expected_amount,
+        category_id: payload.category_id,
+        due_date: payload.due_date,
+        frequency: payload.frequency,
+        custom_interval_days: payload.frequency === 'custom' ? payload.custom_interval_days ?? 30 : null,
+        account_id: payload.account_id || null,
+        status: 'pending',
+        notes: payload.notes ?? '',
+      })
+      .select('id')
+      .single();
+    if (err) throw new Error(err.message);
+    await refreshAll();
+    return (data?.id as string) ?? undefined;
+  };
+
+  const updateCommitment = async (
+    id: string,
+    payload: Partial<{
+      name: string;
+      expected_amount: number;
+      category_id: string | null;
+      due_date: string;
+      frequency: CommitmentFrequency;
+      custom_interval_days: number | null;
+      account_id: string | null;
+      status: CommitmentStatus;
+      notes: string;
+      is_active: boolean;
+    }>
+  ) => {
+    const { error: err } = await supabase.from('financial_commitments').update(payload).eq('id', id);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const deleteCommitment = async (id: string) => {
+    const { error: err } = await supabase.from('financial_commitments').delete().eq('id', id);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const sendCommitmentToPlannedExpenses = async (payload: {
+    commitment: FinancialCommitment;
+    year: number;
+    month: number;
+    due_date: string;
+  }) => {
+    if (!user) throw new Error('Sessão inválida.');
+    const exists = plannedExpenses.find(
+      (p) =>
+        p.year === payload.year &&
+        p.month === payload.month &&
+        p.commitment_id === payload.commitment.id
+    );
+    if (exists) {
+      throw new Error('Este compromisso já foi enviado para as Despesas deste mês.');
+    }
+    const { error: err } = await supabase.from('planned_monthly_expenses').insert({
+      user_id: user.id,
+      year: payload.year,
+      month: payload.month,
+      commitment_id: payload.commitment.id,
+      name: payload.commitment.name,
+      expected_amount: payload.commitment.expected_amount,
+      category_id: payload.commitment.category_id,
+      due_date: payload.due_date,
+      planned_account_id: payload.commitment.account_id,
+      is_recurring: payload.commitment.frequency !== 'once',
+      recurrence_frequency:
+        payload.commitment.frequency === 'weekly'
+          ? 'weekly'
+          : payload.commitment.frequency === 'annual'
+          ? 'annual'
+          : payload.commitment.frequency === 'once'
+          ? 'once'
+          : 'monthly',
+      status: 'pending',
+      notes: payload.commitment.notes,
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  // --- DESPESAS DO MÊS ---
+  const createPlannedExpense = async (payload: {
+    year: number;
+    month: number;
+    name: string;
+    expected_amount: number;
+    category_id: string | null;
+    due_date: string;
+    planned_account_id?: string | null;
+    is_recurring?: boolean;
+    recurrence_frequency?: PlannedRecurrenceFreq;
+    notes?: string;
+  }) => {
+    if (!user) throw new Error('Sessão inválida.');
+    const { data, error: err } = await supabase
+      .from('planned_monthly_expenses')
+      .insert({
+        user_id: user.id,
+        year: payload.year,
+        month: payload.month,
+        name: payload.name.trim(),
+        expected_amount: payload.expected_amount,
+        category_id: payload.category_id,
+        due_date: payload.due_date,
+        planned_account_id: payload.planned_account_id || null,
+        is_recurring: Boolean(payload.is_recurring),
+        recurrence_frequency: payload.recurrence_frequency ?? 'monthly',
+        status: 'pending',
+        notes: payload.notes ?? '',
+      })
+      .select('id')
+      .single();
+    if (err) throw new Error(err.message);
+    await refreshAll();
+    return (data?.id as string) ?? undefined;
+  };
+
+  const updatePlannedExpense = async (
+    id: string,
+    payload: Partial<{
+      name: string;
+      expected_amount: number;
+      category_id: string | null;
+      due_date: string;
+      planned_account_id: string | null;
+      is_recurring: boolean;
+      recurrence_frequency: PlannedRecurrenceFreq;
+      notes: string;
+    }>
+  ) => {
+    const { error: err } = await supabase.from('planned_monthly_expenses').update(payload).eq('id', id);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const cancelPlannedExpense = async (id: string) => {
+    const target = plannedExpenses.find((p) => p.id === id);
+    if (target && target.payment_count > 0) {
+      throw new Error(
+        'Esta despesa já tem pagamentos associados. Elimine ou corrija os pagamentos em Movimentações primeiro.'
+      );
+    }
+    const { error: err } = await supabase
+      .from('planned_monthly_expenses')
+      .update({ status: 'cancelled' })
+      .eq('id', id);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const deletePlannedExpense = async (id: string) => {
+    const target = plannedExpenses.find((p) => p.id === id);
+    if (target && target.payment_count > 0) {
+      throw new Error(
+        'Não é possível eliminar uma despesa que já tem pagamentos reais registados.'
+      );
+    }
+    const { error: err } = await supabase.from('planned_monthly_expenses').delete().eq('id', id);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const payPlannedExpense = async (payload: {
+    planned_expense_id: string;
+    account_id: string;
+    category_id: string | null;
+    amount: number;
+    description: string;
+    payment_date: string;
+    notes?: string;
+    confirm_overpay?: boolean;
+    idempotency_key?: string;
+  }) => {
+    const { error: err } = await supabase.rpc('pay_planned_expense', {
+      p_planned_expense_id: payload.planned_expense_id,
+      p_account_id: payload.account_id,
+      p_category_id: payload.category_id,
+      p_amount: payload.amount,
+      p_description: payload.description,
+      p_payment_date: payload.payment_date,
+      p_notes: payload.notes ?? '',
+      p_confirm_overpay: payload.confirm_overpay ?? false,
+      p_idempotency_key: payload.idempotency_key ?? null,
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const copyPlannedExpensesToMonth = async (payload: {
+    from_year: number;
+    from_month: number;
+    to_year: number;
+    to_month: number;
+    only_recurring?: boolean;
+  }) => {
+    const { data, error: err } = await supabase.rpc('copy_planned_expenses_to_month', {
+      p_from_year: payload.from_year,
+      p_from_month: payload.from_month,
+      p_to_year: payload.to_year,
+      p_to_month: payload.to_month,
+      p_only_recurring: payload.only_recurring ?? false,
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+    return Number(data?.copied_count ?? 0);
   };
 
   // --- RECORRENTES ---
@@ -1293,6 +1779,11 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         savingsAllocations,
         otherReserveBalances,
         otherReserveAllocations,
+        distributionTemplates,
+        incomeDistributions,
+        commitments,
+        plannedExpenses,
+        plannedExpensePayments,
         monthlyBudgets,
         budgetCategories,
         financialPlans,
@@ -1329,6 +1820,19 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         updateSavingsAllocation,
         deleteSavingsAllocation,
         recordOtherReserveAllocation,
+        saveDistributionTemplate,
+        deleteDistributionTemplate,
+        saveIncomeDistribution,
+        createCommitment,
+        updateCommitment,
+        deleteCommitment,
+        sendCommitmentToPlannedExpenses,
+        createPlannedExpense,
+        updatePlannedExpense,
+        cancelPlannedExpense,
+        deletePlannedExpense,
+        payPlannedExpense,
+        copyPlannedExpensesToMonth,
         saveBudgetCategoryLimit,
         deleteBudgetCategory,
         saveFinancialPlan,
