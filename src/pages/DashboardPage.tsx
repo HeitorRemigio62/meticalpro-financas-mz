@@ -12,6 +12,8 @@ import {
   Banknote,
   Smartphone,
   Landmark,
+  PiggyBank,
+  Plus,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -29,20 +31,26 @@ import {
   formatMT,
   getPeriodRange,
   MONTHS_PT,
+  subtractExact,
   sumExact,
   todayISO,
   type PeriodPreset,
 } from '../lib/money';
-import type {
-  AccountType,
-  AppSection,
-  QuickActionType,
-  TransactionRecord,
+import {
+  SAVINGS_STATUS_LABELS,
+  type AccountType,
+  type AppSection,
+  type QuickActionType,
+  type TransactionRecord,
 } from '../types/finance';
 
 interface DashboardPageProps {
   onNavigate: (section: AppSection) => void;
-  onOpenQuickAction: (type?: QuickActionType, repeatFrom?: TransactionRecord | null) => void;
+  onOpenQuickAction: (
+    type?: QuickActionType,
+    repeatFrom?: TransactionRecord | null,
+    goalId?: string
+  ) => void;
   onToast: (msg: string) => void;
 }
 
@@ -71,6 +79,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     categories,
     transactions,
     titheSummary,
+    savingsGoals,
+    savingsGoalAccounts,
     recurringTransactions,
     confirmRecurring,
   } = useFinance();
@@ -105,6 +115,24 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     [accounts]
   );
 
+  // Resumo global dos objectivos de poupança para o painel Início
+  const totalSavingsTarget = useMemo(
+    () => sumExact(savingsGoals.filter((g) => g.status !== 'paused').map((g) => g.target_amount)),
+    [savingsGoals]
+  );
+  const totalSavingsAccumulated = useMemo(
+    () => sumExact(savingsGoals.map((g) => g.accumulated_amount)),
+    [savingsGoals]
+  );
+  const totalSavingsRemaining = useMemo(
+    () => Math.max(0, subtractExact(totalSavingsTarget, totalSavingsAccumulated)),
+    [totalSavingsTarget, totalSavingsAccumulated]
+  );
+  const overallSavingsPct =
+    totalSavingsTarget > 0
+      ? Math.min(100, Math.round((totalSavingsAccumulated / totalSavingsTarget) * 1000) / 10)
+      : 0;
+
   const periodTransactions = useMemo(
     () =>
       transactions.filter(
@@ -123,13 +151,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     [periodTransactions]
   );
 
-  // Dados para gráfico comparativo Entradas vs Despesas (por mês ou por dia se mês único)
   const chartData = useMemo(() => {
     const isSingleMonth = preset === 'current_month' || preset === 'previous_month';
     const buckets = new Map<string, { label: string; entradas: number; despesas: number }>();
 
     if (isSingleMonth) {
-      // Agrupar em semanas do mês (Sem 1..5)
       for (let w = 1; w <= 5; w++) {
         buckets.set(`S${w}`, { label: `Sem. ${w}`, entradas: 0, despesas: 0 });
       }
@@ -142,7 +168,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         if (tx.type === 'expense') b.despesas = sumExact([b.despesas, tx.amount]);
       }
     } else {
-      // Agrupar por mês YYYY-MM dentro do intervalo
       const start = new Date(period.startDate + 'T00:00:00');
       const end = new Date(period.endDate + 'T00:00:00');
       const cursor = new Date(start.getFullYear(), start.getMonth(), 1);
@@ -169,11 +194,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   const latestTransactions = useMemo(() => transactions.slice(0, 7), [transactions]);
   const lastRepeatable = useMemo(
-    () => transactions.find((t) => (t.type === 'income' || t.type === 'expense') && !t.is_transfer_fee) ?? null,
+    () =>
+      transactions.find((t) => (t.type === 'income' || t.type === 'expense') && !t.is_transfer_fee) ??
+      null,
     [transactions]
   );
 
-  // Recorrentes pendentes de confirmação até hoje
   const dueRecurring = useMemo(() => {
     const today = todayISO();
     return recurringTransactions.filter((r) => r.is_active && r.next_due_date <= today);
@@ -193,7 +219,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Filtros de período + Atalhos rápidos */}
+      {/* Filtros de período */}
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -244,7 +270,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
       {/* Cartões KPI Principais */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* 1. Saldo total disponível */}
         <div className="bg-[#0f2544] text-white rounded-2xl p-5 shadow-sm">
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-medium text-slate-300">Saldo total disponível</span>
@@ -266,7 +291,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         </div>
 
-        {/* 2. Total de entradas do período */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-xs">
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -276,7 +300,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <ArrowDownLeft className="w-4 h-4" />
             </div>
           </div>
-          <p id="kpi-period-income" className="text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+          <p
+            id="kpi-period-income"
+            className="text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400"
+          >
             {formatMT(periodIncome)}
           </p>
           <p className="text-xs text-slate-500 mt-2">
@@ -287,7 +314,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </p>
         </div>
 
-        {/* 3. Total de despesas do período */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-xs">
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -297,7 +323,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <ArrowUpRight className="w-4 h-4" />
             </div>
           </div>
-          <p id="kpi-period-expenses" className="text-2xl font-bold tabular-nums text-red-600 dark:text-red-400">
+          <p
+            id="kpi-period-expenses"
+            className="text-2xl font-bold tabular-nums text-red-600 dark:text-red-400"
+          >
             {formatMT(periodExpenses)}
           </p>
           <p className="text-xs text-slate-500 mt-2">
@@ -308,7 +337,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </p>
         </div>
 
-        {/* 4. Dízimo pendente */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-xs">
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -318,7 +346,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <HeartHandshake className="w-4 h-4" />
             </div>
           </div>
-          <p id="kpi-tithe-pending" className="text-2xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
+          <p
+            id="kpi-tithe-pending"
+            className="text-2xl font-bold tabular-nums text-amber-600 dark:text-amber-400"
+          >
             {formatMT(titheSummary.total_pending)}
           </p>
           <div className="mt-2 flex items-center justify-between text-xs">
@@ -334,45 +365,188 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </div>
       </div>
 
-      {/* Barra de registo rápido diário */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      {/* Barra de registo rápido diário (inclui Poupança) */}
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
         <button
           id="quick-btn-income"
           type="button"
           onClick={() => onOpenQuickAction('income')}
-          className="flex items-center justify-center gap-2 py-3 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-500 text-sm font-semibold text-slate-800 dark:text-slate-100 transition cursor-pointer"
+          className="flex items-center justify-center gap-2 py-3 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-500 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 transition cursor-pointer"
         >
-          <ArrowDownLeft className="w-4 h-4 text-emerald-600" />
+          <ArrowDownLeft className="w-4 h-4 text-emerald-600 shrink-0" />
           Nova entrada
         </button>
         <button
           id="quick-btn-expense"
           type="button"
           onClick={() => onOpenQuickAction('expense')}
-          className="flex items-center justify-center gap-2 py-3 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-red-500 text-sm font-semibold text-slate-800 dark:text-slate-100 transition cursor-pointer"
+          className="flex items-center justify-center gap-2 py-3 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-red-500 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 transition cursor-pointer"
         >
-          <ArrowUpRight className="w-4 h-4 text-red-600" />
+          <ArrowUpRight className="w-4 h-4 text-red-600 shrink-0" />
           Nova despesa
         </button>
         <button
           id="quick-btn-transfer"
           type="button"
           onClick={() => onOpenQuickAction('transfer')}
-          className="flex items-center justify-center gap-2 py-3 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#0f2544] text-sm font-semibold text-slate-800 dark:text-slate-100 transition cursor-pointer"
+          className="flex items-center justify-center gap-2 py-3 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#0f2544] text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 transition cursor-pointer"
         >
-          <ArrowLeftRight className="w-4 h-4 text-[#0f2544] dark:text-sky-400" />
+          <ArrowLeftRight className="w-4 h-4 text-[#0f2544] dark:text-sky-400 shrink-0" />
           Transferência
+        </button>
+        <button
+          id="quick-btn-savings"
+          type="button"
+          onClick={() => onOpenQuickAction('savings')}
+          className="flex items-center justify-center gap-2 py-3 px-3 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 hover:border-emerald-500 text-xs sm:text-sm font-semibold text-emerald-800 dark:text-emerald-300 transition cursor-pointer"
+        >
+          <PiggyBank className="w-4 h-4 text-emerald-600 shrink-0" />
+          Poupar agora
         </button>
         <button
           type="button"
           disabled={!lastRepeatable}
           onClick={() => lastRepeatable && onOpenQuickAction(undefined, lastRepeatable)}
-          className="flex items-center justify-center gap-2 py-3 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-400 text-sm font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-45 transition cursor-pointer"
+          className="col-span-2 sm:col-span-1 flex items-center justify-center gap-2 py-3 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-400 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-45 transition cursor-pointer"
         >
-          <RotateCcw className="w-4 h-4 text-slate-500" />
+          <RotateCcw className="w-4 h-4 text-slate-500 shrink-0" />
           Repetir última
         </button>
       </div>
+
+      {/* SECÇÃO POUPANÇAS NO DASHBOARD (Quanto poupei e quanto falta) */}
+      <section
+        id="dashboard-savings-section"
+        className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center shrink-0">
+              <PiggyBank className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-bold text-base text-slate-900 dark:text-white">
+                As minhas poupanças e objectivos
+              </h2>
+              <p className="text-xs text-slate-500">
+                Poupado:{' '}
+                <strong className="text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  {formatMT(totalSavingsAccumulated)}
+                </strong>{' '}
+                • Falta para as metas:{' '}
+                <strong className="text-slate-800 dark:text-slate-200 tabular-nums">
+                  {formatMT(totalSavingsRemaining)}
+                </strong>{' '}
+                ({overallSavingsPct}%)
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenQuickAction('savings')}
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Adicionar à poupança
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('planeamento')}
+              className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1 cursor-pointer"
+            >
+              Ver painel <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {savingsGoals.length === 0 ? (
+          <p className="text-xs text-slate-500 py-4 text-center">
+            Ainda não tem objectivos de poupança. Crie um novo objectivo clicando em "Adicionar à poupança".
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
+            {savingsGoals.slice(0, 4).map((goal) => {
+              const dist = savingsGoalAccounts.filter((d) => d.goal_id === goal.id);
+              return (
+                <div
+                  key={goal.id}
+                  className="p-4 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 flex flex-col justify-between gap-3"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                          {goal.name}
+                        </h3>
+                        <span className="text-[11px] text-slate-500">{goal.category}</span>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
+                          goal.status === 'completed'
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                            : goal.status === 'paused'
+                            ? 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                            : 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300'
+                        }`}
+                      >
+                        {SAVINGS_STATUS_LABELS[goal.status]}
+                      </span>
+                    </div>
+
+                    <div className="mt-3 space-y-1.5 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Poupado</span>
+                        <span className="font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                          {formatMT(goal.accumulated_amount)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Falta</span>
+                        <span className="font-semibold tabular-nums text-slate-800 dark:text-slate-200">
+                          {formatMT(goal.remaining_amount)}
+                        </span>
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden mt-1">
+                        <div
+                          className="h-full rounded-full bg-emerald-600 transition-all"
+                          style={{ width: `${Math.min(100, goal.progress_percent)}%` }}
+                        />
+                      </div>
+                      <div className="flex justify-between text-[11px] text-slate-400">
+                        <span>{goal.progress_percent.toFixed(0)}%</span>
+                        <span className="tabular-nums">Meta: {formatMT(goal.target_amount)}</span>
+                      </div>
+                    </div>
+
+                    {dist.length > 0 && (
+                      <div className="mt-2.5 flex flex-wrap gap-1">
+                        {dist.map((d) => (
+                          <span
+                            key={d.account_id}
+                            className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] text-slate-600 dark:text-slate-300 tabular-nums"
+                          >
+                            {d.account_name}: {formatMT(d.reserved_amount)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenQuickAction('savings', null, goal.id)}
+                    className="w-full py-1.5 px-3 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-900 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 text-emerald-700 dark:text-emerald-400 text-xs font-semibold transition cursor-pointer"
+                  >
+                    + Reservar para este objectivo
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* Alerta de movimentações recorrentes pendentes de confirmação */}
       {dueRecurring.length > 0 && (
@@ -392,13 +566,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     {rec.description}
                   </span>{' '}
                   <span className="text-slate-500">
-                    ({rec.type === 'income' ? 'Entrada' : 'Despesa'} • {accMap.get(rec.account_id)?.name} • Previsto: {formatDateMZ(rec.next_due_date)})
+                    ({rec.type === 'income' ? 'Entrada' : 'Despesa'} •{' '}
+                    {accMap.get(rec.account_id)?.name} • Previsto: {formatDateMZ(rec.next_due_date)})
                   </span>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="font-bold tabular-nums text-sm">
-                    {formatMT(rec.amount)}
-                  </span>
+                  <span className="font-bold tabular-nums text-sm">{formatMT(rec.amount)}</span>
                   <button
                     type="button"
                     disabled={confirmingId === rec.id}
@@ -417,7 +590,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
       {/* Gráfico Comparativo + Saldo Individual de cada Carteira */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Gráfico Entradas vs Despesas */}
         <section className="lg:col-span-7 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
           <div className="flex items-center justify-between mb-4">
             <div>
@@ -439,7 +611,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fontSize: 12, fill: '#64748b' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
                 <YAxis
                   tick={{ fontSize: 11, fill: '#64748b' }}
                   axisLine={false}
@@ -455,14 +632,25 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   }}
                 />
                 <Legend wrapperStyle={{ fontSize: '12px' }} />
-                <Bar dataKey="entradas" name="Entradas" fill="#15803d" radius={[6, 6, 0, 0]} maxBarSize={36} />
-                <Bar dataKey="despesas" name="Despesas" fill="#dc2626" radius={[6, 6, 0, 0]} maxBarSize={36} />
+                <Bar
+                  dataKey="entradas"
+                  name="Entradas"
+                  fill="#15803d"
+                  radius={[6, 6, 0, 0]}
+                  maxBarSize={36}
+                />
+                <Bar
+                  dataKey="despesas"
+                  name="Despesas"
+                  fill="#dc2626"
+                  radius={[6, 6, 0, 0]}
+                  maxBarSize={36}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </section>
 
-        {/* Saldo individual das carteiras */}
         <section className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col">
           <div className="flex items-center justify-between mb-4">
             <div>
@@ -531,7 +719,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <h2 className="font-bold text-base text-slate-900 dark:text-white">
               Últimas movimentações
             </h2>
-            <p className="text-xs text-slate-500">Operações mais recentes registadas nas suas contas</p>
+            <p className="text-xs text-slate-500">
+              Operações mais recentes registadas nas suas contas
+            </p>
           </div>
           <button
             type="button"
@@ -567,10 +757,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               const isTithe = tx.type === 'tithe_payment';
 
               return (
-                <div
-                  key={tx.id}
-                  className="py-3 flex items-center justify-between gap-3"
-                >
+                <div key={tx.id} className="py-3 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div
                       className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
@@ -591,11 +778,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </div>
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                        {tx.description || (isIncome ? 'Entrada' : isTithe ? 'Pagamento de Dízimo' : 'Despesa')}
+                        {tx.description ||
+                          (isIncome ? 'Entrada' : isTithe ? 'Pagamento de Dízimo' : 'Despesa')}
                       </p>
                       <p className="text-xs text-slate-500 truncate">
-                        {acc?.name ?? 'Conta'} • {isTithe ? 'Dízimo' : cat?.name ?? 'Geral'} •{' '}
-                        {formatDateMZ(tx.transaction_date)}
+                        {acc?.name ?? 'Conta'} •{' '}
+                        {isTithe
+                          ? 'Dízimo'
+                          : tx.is_transfer_fee
+                          ? 'Despesas financeiras — Taxas de transferência'
+                          : cat?.name ?? 'Geral'}{' '}
+                        • {formatDateMZ(tx.transaction_date)}
                         {isIncome && tx.apply_tithe ? ' • Dízimo 10%' : ''}
                       </p>
                     </div>

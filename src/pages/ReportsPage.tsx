@@ -144,7 +144,11 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onToast }) => {
     );
     const preSav = sumExact(
       savingsAllocations
-        .filter((s) => s.allocation_date < period.startDate)
+        .filter(
+          (s) =>
+            s.allocation_date < period.startDate &&
+            (s.allocation_type === 'deposit' || s.allocation_type === 'withdrawal')
+        )
         .map((s) => (s.allocation_type === 'deposit' ? s.amount : -s.amount))
     );
     const preTitheRes = sumExact(
@@ -183,7 +187,11 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onToast }) => {
       );
       const mSav = sumExact(
         savingsAllocations
-          .filter((s) => s.allocation_date.startsWith(key))
+          .filter(
+            (s) =>
+              s.allocation_date.startsWith(key) &&
+              (s.allocation_type === 'deposit' || s.allocation_type === 'withdrawal')
+          )
           .map((s) => (s.allocation_type === 'deposit' ? s.amount : -s.amount))
       );
 
@@ -208,18 +216,52 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onToast }) => {
     return months;
   }, [accounts, transactions, filteredTx, titheReservations, tithePayments, savingsAllocations, period]);
 
-  // 2. Despesas por categoria
+  // 2. Despesas por categoria (incluindo "Despesas financeiras — Taxas de transferência")
   const expensesByCategory = useMemo(() => {
     const map = new Map<string, number>();
     for (const t of filteredTx) {
       if (t.type !== 'expense') continue;
-      const name = t.category_id ? catMap.get(t.category_id)?.name ?? 'Outros' : 'Outros';
+      const name = t.is_transfer_fee
+        ? 'Despesas financeiras — Taxas de transferência'
+        : t.category_id
+        ? catMap.get(t.category_id)?.name ?? 'Outros'
+        : 'Outros';
       map.set(name, sumExact([map.get(name) ?? 0, t.amount]));
     }
     return Array.from(map.entries())
       .map(([name, value]) => ({ name, value }))
       .sort((a, b) => b.value - a.value);
   }, [filteredTx, catMap]);
+
+  // 2b. Despesas financeiras — Taxas de transferência (por período, por mês e por carteira)
+  const transferFeesReport = useMemo(() => {
+    const feeTxs = filteredTx.filter((t) => t.type === 'expense' && t.is_transfer_fee);
+    const totalFees = sumExact(feeTxs.map((t) => t.amount));
+
+    const byWalletMap = new Map<string, number>();
+    const byMonthMap = new Map<string, number>();
+    for (const t of feeTxs) {
+      const wName = accMap.get(t.account_id)?.name ?? 'Carteira';
+      byWalletMap.set(wName, sumExact([byWalletMap.get(wName) ?? 0, t.amount]));
+
+      const mKey = t.transaction_date.slice(0, 7);
+      byMonthMap.set(mKey, sumExact([byMonthMap.get(mKey) ?? 0, t.amount]));
+    }
+
+    const byWallet = Array.from(byWalletMap.entries())
+      .map(([name, value]) => ({ name, value }))
+      .sort((a, b) => b.value - a.value);
+
+    const byMonth = Array.from(byMonthMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, value]) => {
+        const [y, m] = key.split('-');
+        const label = `${MONTHS_PT[Number(m) - 1]?.slice(0, 3) ?? m}/${y.slice(2)}`;
+        return { label, value };
+      });
+
+    return { totalFees, count: feeTxs.length, byWallet, byMonth };
+  }, [filteredTx, accMap]);
 
   // 3. Rendimentos por origem
   const incomeByCategory = useMemo(() => {
@@ -532,6 +574,76 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onToast }) => {
           </div>
         </section>
       </div>
+
+      {/* Secção específica: Despesas financeiras — Taxas de transferência */}
+      <section
+        id="report-transfer-fees"
+        className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="font-bold text-base text-slate-900 dark:text-white">
+              Despesas financeiras — Taxas de transferência
+            </h2>
+            <p className="text-xs text-slate-500">
+              Total pago por mês, no período ({period.label}) e por carteira de origem
+            </p>
+          </div>
+          <div className="text-right">
+            <span className="text-xs text-slate-500 block">Total de taxas no período</span>
+            <span className="text-lg font-bold tabular-nums text-amber-600 dark:text-amber-400">
+              {formatMT(transferFeesReport.totalFees)} ({transferFeesReport.count}{' '}
+              {transferFeesReport.count === 1 ? 'taxa' : 'taxas'})
+            </span>
+          </div>
+        </div>
+
+        {transferFeesReport.totalFees === 0 ? (
+          <p className="text-xs text-slate-400 py-6 text-center">
+            Nenhuma taxa de transferência cobrada no período seleccionado.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">
+                Taxas por carteira de origem
+              </h3>
+              <div className="space-y-2 text-xs">
+                {transferFeesReport.byWallet.map((w) => (
+                  <div
+                    key={w.name}
+                    className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-100 dark:border-slate-800"
+                  >
+                    <span className="font-semibold">{w.name}</span>
+                    <span className="font-bold tabular-nums text-amber-700 dark:text-amber-400">
+                      {formatMT(w.value)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">
+                Taxas por mês
+              </h3>
+              <div className="space-y-2 text-xs">
+                {transferFeesReport.byMonth.map((m) => (
+                  <div
+                    key={m.label}
+                    className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-100 dark:border-slate-800"
+                  >
+                    <span className="font-semibold">{m.label}</span>
+                    <span className="font-bold tabular-nums text-amber-700 dark:text-amber-400">
+                      {formatMT(m.value)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
     </div>
   );
 };

@@ -9,12 +9,16 @@ import type {
   BackupRecord,
   BudgetCategory,
   FeeMode,
+  FeeReserveSource,
   FeeRuleType,
   FinancialPlan,
   MonthlyBudget,
   NotificationItem,
   RecurringTransaction,
   SavingsAllocation,
+  SavingsCategory,
+  SavingsGoalAccountAllocation,
+  SavingsGoalStatus,
   SavingsGoalSummary,
   TithePayment,
   TitheReservation,
@@ -32,6 +36,7 @@ interface FinanceContextValue {
   error: string | null;
   accounts: AccountBalance[];
   categories: TransactionCategory[];
+  savingsCategories: SavingsCategory[];
   transactions: TransactionRecord[];
   transfers: TransferRecord[];
   feeRules: TransferFeeRule[];
@@ -39,6 +44,7 @@ interface FinanceContextValue {
   titheReservations: TitheReservation[];
   tithePayments: TithePayment[];
   savingsGoals: SavingsGoalSummary[];
+  savingsGoalAccounts: SavingsGoalAccountAllocation[];
   savingsAllocations: SavingsAllocation[];
   monthlyBudgets: MonthlyBudget[];
   budgetCategories: BudgetCategory[];
@@ -67,6 +73,8 @@ interface FinanceContextValue {
   createCategory: (payload: { name: string; type: 'income' | 'expense'; color?: string }) => Promise<TransactionCategory>;
   updateCategory: (id: string, payload: { name: string; color?: string }) => Promise<void>;
   deleteCategory: (id: string) => Promise<void>;
+  createSavingsCategory: (payload: { name: string; color?: string }) => Promise<SavingsCategory>;
+  deleteSavingsCategory: (id: string) => Promise<void>;
 
   // Movimentações
   createIncome: (payload: {
@@ -119,6 +127,9 @@ interface FinanceContextValue {
     fee_mode: FeeMode;
     fee_rule_id?: string | null;
     tithe_reserve_transferred?: number;
+    savings_moves?: Array<{ goal_id: string; amount: number }>;
+    fee_reserve_source?: FeeReserveSource;
+    fee_savings_goal_id?: string | null;
     transfer_date: string;
     description?: string;
     notes?: string;
@@ -154,6 +165,9 @@ interface FinanceContextValue {
   // Poupanças
   createSavingsGoal: (payload: {
     name: string;
+    category?: string;
+    start_date?: string;
+    status?: SavingsGoalStatus;
     target_amount: number;
     target_date?: string | null;
     description?: string;
@@ -161,7 +175,16 @@ interface FinanceContextValue {
   }) => Promise<void>;
   updateSavingsGoal: (
     id: string,
-    payload: Partial<{ name: string; target_amount: number; target_date: string | null; description: string; color: string }>
+    payload: Partial<{
+      name: string;
+      category: string;
+      start_date: string;
+      status: SavingsGoalStatus;
+      target_amount: number;
+      target_date: string | null;
+      description: string;
+      color: string;
+    }>
   ) => Promise<void>;
   deleteSavingsGoal: (id: string) => Promise<void>;
   recordSavingsAllocation: (payload: {
@@ -171,7 +194,16 @@ interface FinanceContextValue {
     amount: number;
     allocation_date: string;
     notes?: string;
+    idempotency_key?: string;
   }) => Promise<void>;
+  updateSavingsAllocation: (payload: {
+    allocation_id: string;
+    account_id: string;
+    amount: number;
+    allocation_date: string;
+    notes?: string;
+  }) => Promise<void>;
+  deleteSavingsAllocation: (allocationId: string) => Promise<void>;
 
   // Orçamentos & Planeamento
   saveBudgetCategoryLimit: (payload: {
@@ -240,6 +272,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const [accounts, setAccounts] = useState<AccountBalance[]>([]);
   const [categories, setCategories] = useState<TransactionCategory[]>([]);
+  const [savingsCategories, setSavingsCategories] = useState<SavingsCategory[]>([]);
   const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
   const [transfers, setTransfers] = useState<TransferRecord[]>([]);
   const [feeRules, setFeeRules] = useState<TransferFeeRule[]>([]);
@@ -247,6 +280,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [titheReservations, setTitheReservations] = useState<TitheReservation[]>([]);
   const [tithePayments, setTithePayments] = useState<TithePayment[]>([]);
   const [savingsGoals, setSavingsGoals] = useState<SavingsGoalSummary[]>([]);
+  const [savingsGoalAccounts, setSavingsGoalAccounts] = useState<SavingsGoalAccountAllocation[]>([]);
   const [savingsAllocations, setSavingsAllocations] = useState<SavingsAllocation[]>([]);
   const [monthlyBudgets, setMonthlyBudgets] = useState<MonthlyBudget[]>([]);
   const [budgetCategories, setBudgetCategories] = useState<BudgetCategory[]>([]);
@@ -271,6 +305,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const [
           accRes,
           catRes,
+          savCatRes,
           txRes,
           trRes,
           rulesRes,
@@ -278,6 +313,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
           titheResvRes,
           tithePayRes,
           goalsRes,
+          goalAccRes,
           allocRes,
           budgetsRes,
           budgetCatsRes,
@@ -290,6 +326,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         ] = await Promise.all([
           supabase.from('v_account_balances').select('*').order('sort_order').order('name'),
           supabase.from('transaction_categories').select('*').order('type').order('name'),
+          supabase.from('savings_categories').select('*').order('name'),
           supabase.from('transactions').select('*').order('transaction_date', { ascending: false }).order('created_at', { ascending: false }),
           supabase.from('transfers').select('*').order('transfer_date', { ascending: false }).order('created_at', { ascending: false }),
           supabase.from('transfer_fee_rules').select('*').order('name'),
@@ -297,6 +334,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
           supabase.from('tithe_reservations').select('*').order('created_at', { ascending: false }),
           supabase.from('tithe_payments').select('*').order('payment_date', { ascending: false }).order('created_at', { ascending: false }),
           supabase.from('v_savings_goals_summary').select('*').order('created_at'),
+          supabase.from('v_savings_goal_accounts').select('*'),
           supabase.from('savings_allocations').select('*').order('allocation_date', { ascending: false }).order('created_at', { ascending: false }),
           supabase.from('monthly_budgets').select('*').order('year', { ascending: false }).order('month', { ascending: false }),
           supabase.from('budget_categories').select('*'),
@@ -328,6 +366,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         );
 
         setCategories((catRes.data ?? []) as TransactionCategory[]);
+        setSavingsCategories((savCatRes.data ?? []) as SavingsCategory[]);
         setTransactions(
           (txRes.data ?? []).map((r) => ({ ...r, amount: num(r.amount) })) as TransactionRecord[]
         );
@@ -339,6 +378,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
             total_debited: num(r.total_debited),
             net_received: num(r.net_received),
             tithe_reserve_transferred: num(r.tithe_reserve_transferred),
+            savings_reserve_transferred: num(r.savings_reserve_transferred),
+            fee_reserve_source: r.fee_reserve_source || 'available',
+            fee_savings_goal_id: r.fee_savings_goal_id || null,
           })) as TransferRecord[]
         );
         setFeeRules(
@@ -382,8 +424,18 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
             ...r,
             target_amount: num(r.target_amount),
             accumulated_amount: num(r.accumulated_amount),
+            remaining_amount: num(r.remaining_amount ?? Math.max(0, num(r.target_amount) - num(r.accumulated_amount))),
             progress_percent: num(r.progress_percent),
+            category: r.category || 'Objectivos pessoais',
+            start_date: r.start_date || r.created_at?.slice(0, 10) || '',
+            status: r.status || 'active',
           })) as SavingsGoalSummary[]
+        );
+        setSavingsGoalAccounts(
+          (goalAccRes.data ?? []).map((r) => ({
+            ...r,
+            reserved_amount: num(r.reserved_amount),
+          })) as SavingsGoalAccountAllocation[]
         );
         setSavingsAllocations(
           (allocRes.data ?? []).map((r) => ({ ...r, amount: num(r.amount) })) as SavingsAllocation[]
@@ -534,6 +586,28 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     await refreshAll();
   };
 
+  const createSavingsCategory = async (payload: { name: string; color?: string }) => {
+    if (!user) throw new Error('Sessão inválida.');
+    const { data, error: err } = await supabase
+      .from('savings_categories')
+      .insert({
+        user_id: user.id,
+        name: payload.name.trim(),
+        color: payload.color || '#0f766e',
+      })
+      .select()
+      .single();
+    if (err) throw new Error(err.message);
+    await refreshAll();
+    return data as SavingsCategory;
+  };
+
+  const deleteSavingsCategory = async (id: string) => {
+    const { error: err } = await supabase.from('savings_categories').delete().eq('id', id);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
   // --- MOVIMENTAÇÕES ---
   const createIncome = async (payload: {
     account_id: string;
@@ -657,6 +731,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     fee_mode: FeeMode;
     fee_rule_id?: string | null;
     tithe_reserve_transferred?: number;
+    savings_moves?: Array<{ goal_id: string; amount: number }>;
+    fee_reserve_source?: FeeReserveSource;
+    fee_savings_goal_id?: string | null;
     transfer_date: string;
     description?: string;
     notes?: string;
@@ -672,6 +749,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       p_transfer_date: payload.transfer_date,
       p_description: payload.description ?? '',
       p_notes: payload.notes ?? '',
+      p_savings_moves: payload.savings_moves ?? [],
+      p_fee_reserve_source: payload.fee_reserve_source ?? 'available',
+      p_fee_savings_goal_id: payload.fee_savings_goal_id ?? null,
     });
     if (err) throw new Error(err.message);
     await refreshAll();
@@ -759,6 +839,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // --- POUPANÇAS ---
   const createSavingsGoal = async (payload: {
     name: string;
+    category?: string;
+    start_date?: string;
+    status?: SavingsGoalStatus;
     target_amount: number;
     target_date?: string | null;
     description?: string;
@@ -768,6 +851,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const { error: err } = await supabase.from('savings_goals').insert({
       user_id: user.id,
       name: payload.name.trim(),
+      category: payload.category || 'Objectivos pessoais',
+      start_date: payload.start_date || new Date().toISOString().slice(0, 10),
+      status: payload.status || 'active',
       target_amount: payload.target_amount,
       target_date: payload.target_date || null,
       description: payload.description ?? '',
@@ -779,7 +865,16 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const updateSavingsGoal = async (
     id: string,
-    payload: Partial<{ name: string; target_amount: number; target_date: string | null; description: string; color: string }>
+    payload: Partial<{
+      name: string;
+      category: string;
+      start_date: string;
+      status: SavingsGoalStatus;
+      target_amount: number;
+      target_date: string | null;
+      description: string;
+      color: string;
+    }>
   ) => {
     const { error: err } = await supabase.from('savings_goals').update(payload).eq('id', id);
     if (err) throw new Error(err.message);
@@ -799,6 +894,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     amount: number;
     allocation_date: string;
     notes?: string;
+    idempotency_key?: string;
   }) => {
     const { error: err } = await supabase.rpc('record_savings_allocation', {
       p_goal_id: payload.goal_id,
@@ -807,6 +903,33 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       p_amount: payload.amount,
       p_allocation_date: payload.allocation_date,
       p_notes: payload.notes ?? '',
+      p_idempotency_key: payload.idempotency_key ?? null,
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const updateSavingsAllocation = async (payload: {
+    allocation_id: string;
+    account_id: string;
+    amount: number;
+    allocation_date: string;
+    notes?: string;
+  }) => {
+    const { error: err } = await supabase.rpc('update_savings_allocation', {
+      p_allocation_id: payload.allocation_id,
+      p_account_id: payload.account_id,
+      p_amount: payload.amount,
+      p_allocation_date: payload.allocation_date,
+      p_notes: payload.notes ?? '',
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const deleteSavingsAllocation = async (allocationId: string) => {
+    const { error: err } = await supabase.rpc('delete_savings_allocation', {
+      p_allocation_id: allocationId,
     });
     if (err) throw new Error(err.message);
     await refreshAll();
@@ -994,6 +1117,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         error,
         accounts,
         categories,
+        savingsCategories,
         transactions,
         transfers,
         feeRules,
@@ -1001,6 +1125,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         titheReservations,
         tithePayments,
         savingsGoals,
+        savingsGoalAccounts,
         savingsAllocations,
         monthlyBudgets,
         budgetCategories,
@@ -1017,6 +1142,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         createCategory,
         updateCategory,
         deleteCategory,
+        createSavingsCategory,
+        deleteSavingsCategory,
         createIncome,
         updateIncome,
         createExpense,
@@ -1032,6 +1159,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         updateSavingsGoal,
         deleteSavingsGoal,
         recordSavingsAllocation,
+        updateSavingsAllocation,
+        deleteSavingsAllocation,
         saveBudgetCategoryLimit,
         deleteBudgetCategory,
         saveFinancialPlan,

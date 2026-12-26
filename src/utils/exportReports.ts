@@ -28,6 +28,12 @@ interface ReportExportInput {
   };
 }
 
+function txCategoryLabel(tx: TransactionRecord, catMap: Map<string, string>): string {
+  if (tx.is_transfer_fee) return 'Despesas financeiras — Taxas de transferência';
+  if (tx.type === 'tithe_payment') return 'Dízimo';
+  return tx.category_id ? catMap.get(tx.category_id) || '—' : '—';
+}
+
 function txTypeLabel(tx: TransactionRecord): string {
   if (tx.type === 'income') return 'Entrada';
   if (tx.type === 'tithe_payment') return 'Pagamento de Dízimo';
@@ -109,7 +115,7 @@ export function exportReportToPDF(data: ReportExportInput) {
       formatDateMZ(t.transaction_date),
       txTypeLabel(t),
       t.description || '—',
-      t.category_id ? catMap.get(t.category_id) || '—' : t.type === 'tithe_payment' ? 'Dízimo' : '—',
+      txCategoryLabel(t, catMap),
       accMap.get(t.account_id) || '—',
       formatMT(t.type === 'income' ? t.amount : -t.amount, { showSign: true }),
     ]),
@@ -157,7 +163,7 @@ export function exportReportToXLSX(data: ReportExportInput) {
     Data: formatDateMZ(t.transaction_date),
     Tipo: txTypeLabel(t),
     Descrição: t.description,
-    Categoria: t.category_id ? catMap.get(t.category_id) || '' : t.type === 'tithe_payment' ? 'Dízimo' : '',
+    Categoria: txCategoryLabel(t, catMap),
     Conta: accMap.get(t.account_id) || '',
     'Valor (MT)': t.type === 'income' ? t.amount : -t.amount,
     'Dízimo Aplicado': t.apply_tithe ? 'Sim' : 'Não',
@@ -172,8 +178,10 @@ export function exportReportToXLSX(data: ReportExportInput) {
     Destino: accMap.get(tr.to_account_id) || '',
     'Valor Transferido (MT)': tr.amount,
     'Taxa (MT)': tr.fee_amount,
+    'Cobrança Taxa': tr.fee_mode === 'additional' ? 'Adicional' : 'Descontada do valor',
     'Total Descontado Origem (MT)': tr.total_debited,
     'Recebido no Destino (MT)': tr.net_received,
+    'Reserva Poupança Acompanhada (MT)': tr.savings_reserve_transferred,
     'Reserva Dízimo Acompanhada (MT)': tr.tithe_reserve_transferred,
     Descrição: tr.description,
   }));
@@ -203,7 +211,7 @@ export function exportReportToCSV(data: ReportExportInput) {
         formatDateMZ(t.transaction_date),
         txTypeLabel(t),
         t.description,
-        t.category_id ? catMap.get(t.category_id) || '' : t.type === 'tithe_payment' ? 'Dízimo' : '',
+        txCategoryLabel(t, catMap),
         accMap.get(t.account_id) || '',
         (t.type === 'income' ? t.amount : -t.amount).toFixed(2),
         t.apply_tithe ? 'Sim' : 'Não',

@@ -4,16 +4,13 @@ import {
   PiggyBank,
   PieChart as PieIcon,
   CalendarRange,
-  Plus,
   Trash2,
-  ArrowDownCircle,
-  ArrowUpCircle,
   CheckCircle2,
   AlertTriangle,
   Info,
-  X,
 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
+import { SavingsGoalsPanel } from '../components/planning/SavingsGoalsPanel';
 import {
   formatDateMZ,
   formatMT,
@@ -39,16 +36,12 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({ onToast }) => {
     titheSummary,
     titheReservations,
     tithePayments,
-    savingsGoals,
     savingsAllocations,
     monthlyBudgets,
     budgetCategories,
     financialPlans,
     createTithePayment,
     deleteTithePayment,
-    createSavingsGoal,
-    deleteSavingsGoal,
-    recordSavingsAllocation,
     saveBudgetCategoryLimit,
     deleteBudgetCategory,
     saveFinancialPlan,
@@ -104,80 +97,7 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({ onToast }) => {
     }
   };
 
-  // ====== 2. POUPANÇAS & OBJECTIVOS ======
-  const [showGoalModal, setShowGoalModal] = useState(false);
-  const [goalName, setGoalName] = useState('');
-  const [goalTargetRaw, setGoalTargetRaw] = useState('');
-  const [goalDate, setGoalDate] = useState('');
-  const [goalDesc, setGoalDesc] = useState('');
-  const [savingGoal, setSavingGoal] = useState(false);
-
-  const [allocModal, setAllocModal] = useState<{
-    goalId: string;
-    goalName: string;
-    mode: 'deposit' | 'withdrawal';
-  } | null>(null);
-  const [allocAccountId, setAllocAccountId] = useState(() => accounts[0]?.id ?? '');
-  const [allocAmountRaw, setAllocAmountRaw] = useState('');
-  const [allocDate, setAllocDate] = useState(todayISO());
-  const [allocNotes, setAllocNotes] = useState('');
-  const [savingAlloc, setSavingAlloc] = useState(false);
-
-  const handleCreateGoal = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const target = parseAmountInput(goalTargetRaw);
-    if (!goalName.trim() || target <= 0) return;
-    setSavingGoal(true);
-    try {
-      await createSavingsGoal({
-        name: goalName.trim(),
-        target_amount: target,
-        target_date: goalDate || null,
-        description: goalDesc,
-      });
-      setGoalName('');
-      setGoalTargetRaw('');
-      setGoalDate('');
-      setGoalDesc('');
-      setShowGoalModal(false);
-      onToast('Objectivo de poupança criado com sucesso.');
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Erro ao criar objectivo.');
-    } finally {
-      setSavingGoal(false);
-    }
-  };
-
-  const handleRecordAlloc = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!allocModal) return;
-    const amt = parseAmountInput(allocAmountRaw);
-    const accId = allocAccountId || accounts[0]?.id;
-    if (amt <= 0 || !accId) return;
-    setSavingAlloc(true);
-    try {
-      await recordSavingsAllocation({
-        goal_id: allocModal.goalId,
-        account_id: accId,
-        allocation_type: allocModal.mode,
-        amount: amt,
-        allocation_date: allocDate,
-        notes: allocNotes,
-      });
-      setAllocModal(null);
-      setAllocAmountRaw('');
-      setAllocNotes('');
-      onToast(
-        allocModal.mode === 'deposit'
-          ? `Reservados ${formatMT(amt)} para "${allocModal.goalName}".`
-          : `Retirados ${formatMT(amt)} da reserva "${allocModal.goalName}".`
-      );
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Erro na operação de poupança.');
-    } finally {
-      setSavingAlloc(false);
-    }
-  };
+  // ====== 2. POUPANÇAS & OBJECTIVOS (renderizado por SavingsGoalsPanel) ======
 
   // ====== 3. ORÇAMENTOS MENSAIS ======
   const expenseCategories = useMemo(
@@ -294,7 +214,11 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({ onToast }) => {
     () =>
       sumExact(
         savingsAllocations
-          .filter((a) => a.allocation_date.startsWith(monthPrefix))
+          .filter(
+            (a) =>
+              a.allocation_date.startsWith(monthPrefix) &&
+              (a.allocation_type === 'deposit' || a.allocation_type === 'withdrawal')
+          )
           .map((a) => (a.allocation_type === 'deposit' ? a.amount : -a.amount))
       ),
     [savingsAllocations, monthPrefix]
@@ -661,134 +585,7 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({ onToast }) => {
       {/* ================================================================
           MÓDULO 2: POUPANÇAS E OBJECTIVOS (RESERVAS VIRTUAIS EM CONTAS REAIS)
          ================================================================ */}
-      {tab === 'savings' && (
-        <div className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-bold text-base">Objectivos de poupança</h2>
-              <p className="text-xs text-slate-500">
-                Reservas virtuais associadas às suas contas reais — não duplicam dinheiro nem alteram o saldo real da conta.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowGoalModal(true)}
-              className="px-4 py-2 rounded-xl bg-[#0f2544] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Novo objectivo
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {savingsGoals.map((goal) => (
-              <div
-                key={goal.id}
-                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="font-bold text-base text-slate-900 dark:text-white">{goal.name}</h3>
-                    {goal.description && (
-                      <p className="text-xs text-slate-500 mt-0.5">{goal.description}</p>
-                    )}
-                    {goal.target_date && (
-                      <p className="text-[11px] text-slate-400 mt-1">
-                        Meta prevista: {formatDateMZ(goal.target_date)}
-                      </p>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await deleteSavingsGoal(goal.id);
-                      onToast('Objectivo eliminado.');
-                    }}
-                    title="Eliminar objectivo"
-                    className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div>
-                  <div className="flex items-baseline justify-between text-xs mb-1.5">
-                    <span className="font-bold text-base tabular-nums text-emerald-700 dark:text-emerald-400">
-                      {formatMT(goal.accumulated_amount)}
-                    </span>
-                    <span className="text-slate-500 tabular-nums">
-                      Meta: {formatMT(goal.target_amount)} ({goal.progress_percent.toFixed(1)}%)
-                    </span>
-                  </div>
-                  <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-emerald-600 transition-all"
-                      style={{ width: `${Math.min(100, goal.progress_percent)}%` }}
-                    />
-                  </div>
-                </div>
-
-                <div className="flex gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setAllocModal({ goalId: goal.id, goalName: goal.name, mode: 'deposit' })
-                    }
-                    className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <ArrowDownCircle className="w-3.5 h-3.5" />
-                    Reservar valor
-                  </button>
-                  <button
-                    type="button"
-                    disabled={goal.accumulated_amount <= 0}
-                    onClick={() =>
-                      setAllocModal({ goalId: goal.id, goalName: goal.name, mode: 'withdrawal' })
-                    }
-                    className="flex-1 py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
-                  >
-                    <ArrowUpCircle className="w-3.5 h-3.5" />
-                    Retirar reserva
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Histórico de alocações */}
-          {savingsAllocations.length > 0 && (
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
-              <h3 className="font-bold text-sm mb-3">Histórico de reservas e retiradas</h3>
-              <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-64 overflow-y-auto">
-                {savingsAllocations.slice(0, 20).map((a) => {
-                  const goal = savingsGoals.find((g) => g.id === a.goal_id);
-                  return (
-                    <div key={a.id} className="py-2.5 flex items-center justify-between text-xs">
-                      <div>
-                        <p className="font-semibold">
-                          {goal?.name ?? 'Objectivo'} ({accMap.get(a.account_id)?.name ?? 'Conta'})
-                        </p>
-                        <p className="text-slate-500">
-                          {formatDateMZ(a.allocation_date)}
-                          {a.notes ? ` • ${a.notes}` : ''}
-                        </p>
-                      </div>
-                      <span
-                        className={`font-bold tabular-nums ${
-                          a.allocation_type === 'deposit' ? 'text-emerald-700' : 'text-amber-600'
-                        }`}
-                      >
-                        {a.allocation_type === 'deposit' ? '+' : '-'}
-                        {formatMT(a.amount)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+      {tab === 'savings' && <SavingsGoalsPanel onToast={onToast} />}
 
       {/* ================================================================
           MÓDULO 3: ORÇAMENTOS MENSAIS
@@ -1111,154 +908,6 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({ onToast }) => {
         </div>
       )}
 
-      {/* Modal Criar Objectivo de Poupança */}
-      {showGoalModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 max-w-md w-full p-5 shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-bold text-base">Novo objectivo de poupança</h3>
-              <button
-                type="button"
-                onClick={() => setShowGoalModal(false)}
-                className="p-1 text-slate-400 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleCreateGoal} className="space-y-3.5">
-              <input
-                type="text"
-                required
-                value={goalName}
-                onChange={(e) => setGoalName(e.target.value)}
-                placeholder="Nome do objectivo (Ex.: Compra de terreno)"
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-              />
-              <input
-                type="text"
-                inputMode="decimal"
-                required
-                value={goalTargetRaw}
-                onChange={(e) => setGoalTargetRaw(e.target.value)}
-                placeholder="Valor pretendido (MT)"
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm tabular-nums"
-              />
-              <div>
-                <label className="block text-xs text-slate-500 mb-1">
-                  Data prevista de conclusão (opcional)
-                </label>
-                <input
-                  type="date"
-                  value={goalDate}
-                  onChange={(e) => setGoalDate(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-                />
-              </div>
-              <textarea
-                rows={2}
-                value={goalDesc}
-                onChange={(e) => setGoalDesc(e.target.value)}
-                placeholder="Descrição..."
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-              />
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowGoalModal(false)}
-                  className="px-4 py-2 rounded-xl text-sm text-slate-600 cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingGoal}
-                  className="px-4 py-2 rounded-xl bg-[#0f2544] text-white text-sm font-semibold cursor-pointer"
-                >
-                  {savingGoal ? 'A guardar...' : 'Criar objectivo'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Reservar / Retirar Poupança */}
-      {allocModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 max-w-md w-full p-5 shadow-xl">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="font-bold text-base">
-                {allocModal.mode === 'deposit' ? 'Reservar poupança' : 'Retirar reserva'} —{' '}
-                {allocModal.goalName}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setAllocModal(null)}
-                className="p-1 text-slate-400 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-500 mb-4">
-              {allocModal.mode === 'deposit'
-                ? 'O valor permanece fisicamente na conta seleccionada (saldo real inalterado), mas é descontado do saldo disponível.'
-                : 'O valor reservado volta a ficar disponível na conta seleccionada.'}
-            </p>
-            <form onSubmit={handleRecordAlloc} className="space-y-3.5">
-              <select
-                value={allocAccountId || accounts[0]?.id || ''}
-                onChange={(e) => setAllocAccountId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-              >
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name} (Disp.: {formatMT(a.available_balance)} | Poup. res.: {formatMT(a.savings_reserved)})
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                inputMode="decimal"
-                required
-                value={allocAmountRaw}
-                onChange={(e) => setAllocAmountRaw(e.target.value)}
-                placeholder="Valor (MT)"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-base font-bold tabular-nums"
-              />
-              <input
-                type="date"
-                required
-                value={allocDate}
-                onChange={(e) => setAllocDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-              />
-              <input
-                type="text"
-                value={allocNotes}
-                onChange={(e) => setAllocNotes(e.target.value)}
-                placeholder="Observações (opcional)"
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-              />
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setAllocModal(null)}
-                  className="px-4 py-2 rounded-xl text-sm text-slate-600 cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingAlloc}
-                  className="px-4 py-2 rounded-xl bg-[#0f2544] text-white text-sm font-semibold cursor-pointer"
-                >
-                  {savingAlloc ? 'A guardar...' : 'Confirmar'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

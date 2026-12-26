@@ -26,6 +26,7 @@ const AuthenticatedApp: React.FC = () => {
     editing?: TransactionRecord | null;
     repeatFrom?: TransactionRecord | null;
     defaultAccountId?: string;
+    defaultGoalId?: string;
   }>({ open: false, tab: 'expense' });
 
   const [showInitialBalances, setShowInitialBalances] = useState(false);
@@ -64,7 +65,13 @@ const AuthenticatedApp: React.FC = () => {
         activeSection={activeSection}
         onNavigate={setActiveSection}
         onOpenQuickAction={(type) =>
-          setQuickModal({ open: true, tab: type ?? 'expense', editing: null, repeatFrom: null })
+          setQuickModal({
+            open: true,
+            tab: type ?? 'expense',
+            editing: null,
+            repeatFrom: null,
+            defaultGoalId: undefined,
+          })
         }
       >
         {error && (
@@ -86,12 +93,13 @@ const AuthenticatedApp: React.FC = () => {
         {activeSection === 'inicio' && (
           <DashboardPage
             onNavigate={setActiveSection}
-            onOpenQuickAction={(type, repeatFrom) =>
+            onOpenQuickAction={(type, repeatFrom, goalId) =>
               setQuickModal({
                 open: true,
                 tab: type ?? (repeatFrom?.type === 'income' ? 'income' : 'expense'),
                 editing: null,
                 repeatFrom: repeatFrom ?? null,
+                defaultGoalId: goalId,
               })
             }
             onToast={setToast}
@@ -106,6 +114,7 @@ const AuthenticatedApp: React.FC = () => {
                 tab: type ?? 'expense',
                 editing: opts?.editing ?? null,
                 repeatFrom: opts?.repeatFrom ?? null,
+                defaultGoalId: undefined,
               })
             }
             onToast={setToast}
@@ -122,6 +131,7 @@ const AuthenticatedApp: React.FC = () => {
                 defaultAccountId,
                 editing: null,
                 repeatFrom: null,
+                defaultGoalId: undefined,
               })
             }
             onToast={setToast}
@@ -141,6 +151,7 @@ const AuthenticatedApp: React.FC = () => {
           editingTransaction={quickModal.editing}
           repeatFrom={quickModal.repeatFrom}
           defaultAccountId={quickModal.defaultAccountId}
+          defaultGoalId={quickModal.defaultGoalId}
           onClose={() => setQuickModal((s) => ({ ...s, open: false }))}
           onSuccessToast={setToast}
         />

@@ -2,6 +2,9 @@ export type AccountType = 'cash' | 'mobile_wallet' | 'bank' | 'other';
 export type TransactionType = 'income' | 'expense' | 'tithe_payment';
 export type FeeMode = 'additional' | 'deducted';
 export type FeeRuleType = 'fixed' | 'percentage' | 'fixed_plus_percentage';
+export type FeeReserveSource = 'available' | 'savings' | 'tithe';
+export type SavingsGoalStatus = 'active' | 'completed' | 'paused';
+export type SavingsAllocationType = 'deposit' | 'withdrawal' | 'transfer_out' | 'transfer_in';
 
 export interface Profile {
   id: string;
@@ -54,6 +57,16 @@ export interface TransactionCategory {
   updated_at: string;
 }
 
+export interface SavingsCategory {
+  id: string;
+  user_id: string;
+  name: string;
+  icon: string;
+  color: string;
+  is_system: boolean;
+  created_at: string;
+}
+
 export interface TransactionRecord {
   id: string;
   user_id: string;
@@ -84,6 +97,9 @@ export interface TransferRecord {
   total_debited: number;
   net_received: number;
   tithe_reserve_transferred: number;
+  savings_reserve_transferred: number;
+  fee_reserve_source: FeeReserveSource;
+  fee_savings_goal_id: string | null;
   transfer_date: string;
   description: string;
   notes: string;
@@ -149,6 +165,9 @@ export interface SavingsGoalSummary {
   id: string;
   user_id: string;
   name: string;
+  category: string;
+  start_date: string;
+  status: SavingsGoalStatus;
   target_amount: number;
   target_date: string | null;
   description: string;
@@ -156,9 +175,20 @@ export interface SavingsGoalSummary {
   color: string;
   is_active: boolean;
   accumulated_amount: number;
+  remaining_amount: number;
   progress_percent: number;
   created_at: string;
   updated_at: string;
+}
+
+export interface SavingsGoalAccountAllocation {
+  user_id: string;
+  goal_id: string;
+  account_id: string;
+  account_name: string;
+  account_type: AccountType;
+  account_color: string;
+  reserved_amount: number;
 }
 
 export interface SavingsAllocation {
@@ -166,11 +196,13 @@ export interface SavingsAllocation {
   user_id: string;
   goal_id: string;
   account_id: string;
-  allocation_type: 'deposit' | 'withdrawal';
+  allocation_type: SavingsAllocationType;
   amount: number;
   allocation_date: string;
   notes: string;
+  transfer_id: string | null;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface MonthlyBudget {
@@ -293,11 +325,17 @@ export type AppSection =
   | 'relatorios'
   | 'mais';
 
-export type QuickActionType = 'income' | 'expense' | 'transfer';
+export type QuickActionType = 'income' | 'expense' | 'transfer' | 'savings';
 
 export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   cash: 'Dinheiro físico',
   mobile_wallet: 'Carteira móvel',
   bank: 'Conta bancária',
   other: 'Outra conta',
+};
+
+export const SAVINGS_STATUS_LABELS: Record<SavingsGoalStatus, string> = {
+  active: 'Em curso',
+  completed: 'Concluído',
+  paused: 'Pausado',
 };

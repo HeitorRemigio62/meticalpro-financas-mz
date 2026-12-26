@@ -550,9 +550,16 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                             </p>
                             <p className="text-xs text-slate-500">
                               {tr.description || 'Transferência'} • {formatDateMZ(tr.transfer_date)}
-                              {tr.fee_amount > 0 ? ` • Taxa: ${formatMT(tr.fee_amount)}` : ''}
+                              {tr.fee_amount > 0
+                                ? ` • Taxa: ${formatMT(tr.fee_amount)} (${
+                                    tr.fee_mode === 'additional' ? 'adicional' : 'descontada'
+                                  })`
+                                : ' • Sem taxa'}
+                              {tr.savings_reserve_transferred > 0
+                                ? ` • Poupança movida: ${formatMT(tr.savings_reserve_transferred)}`
+                                : ''}
                               {tr.tithe_reserve_transferred > 0
-                                ? ` • Reserva dízimo movida: ${formatMT(tr.tithe_reserve_transferred)}`
+                                ? ` • Dízimo movido: ${formatMT(tr.tithe_reserve_transferred)}`
                                 : ''}
                             </p>
                           </div>
