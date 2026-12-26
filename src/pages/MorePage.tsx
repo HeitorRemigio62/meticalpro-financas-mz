@@ -13,11 +13,22 @@ import {
   Moon,
   Monitor,
   AlertTriangle,
+  Phone,
+  CheckCircle2,
+  Clock,
+  KeyRound,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useFinance } from '../context/FinanceContext';
 import { useTheme, type ThemeMode } from '../context/ThemeContext';
 import { formatDateTimeMZ, parseAmountInput } from '../lib/money';
+import {
+  extractMzNationalDigits,
+  formatMzNationalDisplay,
+  formatMzPhoneFull,
+  normalizeMzPhone,
+} from '../lib/phone';
+import { SignOutConfirmModal } from '../components/auth/SignOutConfirmModal';
 import type { BackupRecord } from '../types/finance';
 
 interface MorePageProps {
@@ -27,7 +38,16 @@ interface MorePageProps {
 type MoreTab = 'notifications' | 'profile' | 'backups' | 'audit';
 
 export const MorePage: React.FC<MorePageProps> = ({ onToast }) => {
-  const { user, profile, updateProfile, updatePassword, signOut } = useAuth();
+  const {
+    user,
+    profile,
+    authCapabilities,
+    updateProfile,
+    updatePassword,
+    requestPhoneVerificationOtp,
+    verifyPhoneOtp,
+    signOut,
+  } = useAuth();
   const {
     notifications,
     auditLogs,
@@ -43,11 +63,17 @@ export const MorePage: React.FC<MorePageProps> = ({ onToast }) => {
 
   const [tab, setTab] = useState<MoreTab>('notifications');
 
-  // Perfil & Segurança
+  // Conta e Segurança
   const [fullName, setFullName] = useState(profile?.full_name ?? '');
-  const [phone, setPhone] = useState(profile?.phone ?? '');
+  const [phoneDigits, setPhoneDigits] = useState(() =>
+    profile?.phone ? extractMzNationalDigits(profile.phone) : ''
+  );
   const [newPassword, setNewPassword] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
+  const [otpPending, setOtpPending] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
+  const [signOutModalOpen, setSignOutModalOpen] = useState(false);
 
   // Preferências de alertas & lembretes
   const [lowBalanceRaw, setLowBalanceRaw] = useState(
@@ -71,11 +97,54 @@ export const MorePage: React.FC<MorePageProps> = ({ onToast }) => {
     e.preventDefault();
     setSavingProfile(true);
     try {
-      const res = await updateProfile({ full_name: fullName.trim(), phone: phone.trim() });
+      let nextPhone = '';
+      if (phoneDigits.trim()) {
+        const norm = normalizeMzPhone(phoneDigits);
+        if (!norm.valid) {
+          onToast(norm.error || 'Número de telemóvel (+258) inválido.');
+          return;
+        }
+        nextPhone = norm.e164;
+      }
+      const res = await updateProfile({ full_name: fullName.trim(), phone: nextPhone });
       if (res.error) onToast(res.error);
-      else onToast('Perfil actualizado com sucesso.');
+      else onToast('Dados de conta actualizados com sucesso.');
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const handleTriggerPhoneSms = async () => {
+    const targetPhone = profile?.phone || (phoneDigits ? normalizeMzPhone(phoneDigits).e164 : '');
+    if (!targetPhone) {
+      onToast('Guarde primeiro um número de telemóvel (+258) válido.');
+      return;
+    }
+    const res = await requestPhoneVerificationOtp(targetPhone);
+    if (res.error) {
+      onToast(res.error);
+    } else {
+      setOtpPending(true);
+      onToast(`Código SMS enviado para ${formatMzPhoneFull(targetPhone)}.`);
+    }
+  };
+
+  const handleVerifySmsOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetPhone = profile?.phone || (phoneDigits ? normalizeMzPhone(phoneDigits).e164 : '');
+    if (!targetPhone) return;
+    setVerifyingOtp(true);
+    try {
+      const res = await verifyPhoneOtp(targetPhone, otpCode, 'phone_change');
+      if (res.error) {
+        onToast(res.error);
+      } else {
+        setOtpPending(false);
+        setOtpCode('');
+        onToast('Número de telemóvel verificado por SMS com sucesso!');
+      }
+    } finally {
+      setVerifyingOtp(false);
     }
   };
 
@@ -167,7 +236,7 @@ export const MorePage: React.FC<MorePageProps> = ({ onToast }) => {
         {(
           [
             { id: 'notifications', label: `Notificações${unreadCount > 0 ? ` (${unreadCount})` : ''}`, icon: Bell },
-            { id: 'profile', label: 'Perfil & Definições', icon: User },
+            { id: 'profile', label: 'Conta e segurança', icon: User },
             { id: 'backups', label: 'Cópias de Segurança', icon: DatabaseBackup },
             { id: 'audit', label: 'Auditoria', icon: History },
           ] as const
@@ -176,6 +245,7 @@ export const MorePage: React.FC<MorePageProps> = ({ onToast }) => {
           return (
             <button
               key={t.id}
+              id={`tab-more-${t.id}`}
               type="button"
               onClick={() => setTab(t.id)}
               className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
@@ -316,48 +386,174 @@ export const MorePage: React.FC<MorePageProps> = ({ onToast }) => {
         </div>
       )}
 
-      {/* ABA 2: PERFIL, TEMA E SEGURANÇA */}
+      {/* ABA 2: CONTA E SEGURANÇA */}
       {tab === 'profile' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div id="account-security-section" className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-5">
-            <h2 className="font-bold text-base">Perfil do utilizador</h2>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-bold text-base">Conta e segurança</h2>
+                <p className="text-xs text-slate-500">
+                  Dados pessoais e contactos associados à sua conta única.
+                </p>
+              </div>
+            </div>
+
+            {/* Resumo dos dados da conta e estado de verificação */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">Nome do utilizador</span>
+                <span className="font-bold text-slate-900 dark:text-white">
+                  {profile?.full_name || 'Não definido'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">E-mail associado</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">
+                    {user?.email || '—'}
+                  </span>
+                  {user?.email_confirmed_at ? (
+                    <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 text-[10px] font-bold">
+                      <CheckCircle2 className="w-3 h-3" /> Verificado
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 text-[10px] font-bold">
+                      <Clock className="w-3 h-3" /> Pendente
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">Telemóvel associado</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                    {profile?.phone ? formatMzPhoneFull(profile.phone) : 'Não associado'}
+                  </span>
+                  {profile?.phone &&
+                    (profile.phone_verified || user?.phone_confirmed_at ? (
+                      <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 text-[10px] font-bold">
+                        <CheckCircle2 className="w-3 h-3" /> SMS verificado
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 text-[10px] font-bold">
+                        <Clock className="w-3 h-3" /> Por verificar
+                      </span>
+                    ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200 dark:border-slate-800">
+                <span className="text-slate-500">Método de autenticação</span>
+                <span className="font-semibold text-[#0f2544] dark:text-sky-300">
+                  {Array.isArray(user?.app_metadata?.providers) &&
+                  user.app_metadata.providers.includes('google')
+                    ? 'Google OAuth / E-mail'
+                    : profile?.phone
+                    ? 'E-mail ou Telemóvel (+258) + Palavra-passe'
+                    : 'E-mail e Palavra-passe'}
+                </span>
+              </div>
+            </div>
+
             <form onSubmit={handleSaveProfile} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-semibold text-slate-500 mb-1">Email</label>
+                <label className="block text-xs font-semibold text-slate-500 mb-1">
+                  Nome completo
+                </label>
                 <input
-                  type="email"
-                  disabled
-                  value={user?.email ?? ''}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-sm text-slate-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 mb-1">Nome completo</label>
-                <input
+                  id="profile-fullname"
                   type="text"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
                 />
               </div>
+
               <div>
-                <label className="block text-xs font-semibold text-slate-500 mb-1">Telefone (opcional)</label>
-                <input
-                  type="text"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+258 84 ..."
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-                />
+                <label className="block text-xs font-semibold text-slate-500 mb-1">
+                  Número de telemóvel (Moçambique)
+                </label>
+                <div className="flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 overflow-hidden">
+                  <span className="inline-flex items-center gap-1 px-3 py-2 bg-slate-100 dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 text-xs font-bold text-[#0f2544] dark:text-sky-300 select-none">
+                    <Phone className="w-3.5 h-3.5" />
+                    +258
+                  </span>
+                  <input
+                    id="profile-phone"
+                    type="tel"
+                    inputMode="numeric"
+                    value={formatMzNationalDisplay(phoneDigits)}
+                    onChange={(e) => setPhoneDigits(extractMzNationalDigits(e.target.value))}
+                    placeholder="84 123 4567"
+                    maxLength={11}
+                    className="flex-1 min-w-0 px-3 py-2 bg-transparent text-sm tabular-nums focus:outline-none"
+                  />
+                </div>
               </div>
-              <button
-                type="submit"
-                disabled={savingProfile}
-                className="px-5 py-2.5 rounded-xl bg-[#0f2544] text-white text-sm font-semibold cursor-pointer"
-              >
-                {savingProfile ? 'A guardar...' : 'Guardar perfil'}
-              </button>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={savingProfile}
+                  className="px-5 py-2.5 rounded-xl bg-[#0f2544] text-white text-sm font-semibold cursor-pointer"
+                >
+                  {savingProfile ? 'A guardar...' : 'Guardar alterações'}
+                </button>
+
+                {profile?.phone && !(profile.phone_verified || user?.phone_confirmed_at) && (
+                  <button
+                    type="button"
+                    onClick={handleTriggerPhoneSms}
+                    className="px-4 py-2.5 rounded-xl border border-emerald-600 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/30 cursor-pointer"
+                  >
+                    Verificar telemóvel por SMS
+                  </button>
+                )}
+              </div>
             </form>
+
+            {profile?.phone &&
+              !(profile.phone_verified || user?.phone_confirmed_at) &&
+              authCapabilities.loaded &&
+              !authCapabilities.phoneEnabled && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-xl px-3 py-2">
+                  Nota técnica: o login por +258 e palavra-passe está activo nesta conta, mas o
+                  envio de código OTP por SMS exige que o fornecedor SMS (Twilio) esteja activado
+                  no Supabase Auth.
+                </p>
+              )}
+
+            {otpPending && (
+              <form
+                onSubmit={handleVerifySmsOtp}
+                className="p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/30 space-y-2.5"
+              >
+                <label className="block text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+                  Introduza o código SMS recebido em {formatMzPhoneFull(profile?.phone)}
+                </label>
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <KeyRound className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      required
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="123456"
+                      className="w-full pl-8 pr-3 py-2 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 text-xs font-bold tracking-widest"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={verifyingOtp}
+                    className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {verifyingOtp ? 'A validar...' : 'Confirmar'}
+                  </button>
+                </div>
+              </form>
+            )}
 
             {/* Aparência */}
             <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
@@ -394,7 +590,7 @@ export const MorePage: React.FC<MorePageProps> = ({ onToast }) => {
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-5 h-fit">
             <div className="flex items-center gap-2">
               <Shield className="w-5 h-5 text-emerald-600" />
-              <h2 className="font-bold text-base">Segurança da conta</h2>
+              <h2 className="font-bold text-base">Segurança da conta e sessão</h2>
             </div>
 
             <form onSubmit={handleChangePassword} className="space-y-3">
@@ -423,15 +619,19 @@ export const MorePage: React.FC<MorePageProps> = ({ onToast }) => {
             <div className="p-3.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-900 dark:text-emerald-200 space-y-1">
               <p className="font-semibold">Isolamento de dados activo (RLS PostgreSQL)</p>
               <p>
-                Todos os seus registos financeiros estão protegidos por políticas Row Level Security associadas à sua sessão autenticada.
+                Cada conta possui dados financeiros totalmente independentes. Ao terminar sessão e
+                entrar noutra conta neste dispositivo, nenhum dado anterior fica visível.
               </p>
             </div>
 
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+              <p className="text-xs text-slate-500">
+                Pretende sair ou entrar com outra conta neste dispositivo?
+              </p>
               <button
                 id="btn-signout"
                 type="button"
-                onClick={signOut}
+                onClick={() => setSignOutModalOpen(true)}
                 className="w-full py-2.5 rounded-xl border border-red-200 dark:border-red-900 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
               >
                 <LogOut className="w-4 h-4" />
@@ -439,6 +639,12 @@ export const MorePage: React.FC<MorePageProps> = ({ onToast }) => {
               </button>
             </div>
           </div>
+
+          <SignOutConfirmModal
+            open={signOutModalOpen}
+            onClose={() => setSignOutModalOpen(false)}
+            onConfirm={signOut}
+          />
         </div>
       )}
 

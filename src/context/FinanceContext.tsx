@@ -747,16 +747,45 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [user, setTheme]
   );
 
+  const clearAllState = useCallback(() => {
+    setAccounts([]);
+    setCategories([]);
+    setSavingsCategories([]);
+    setTransactions([]);
+    setTransfers([]);
+    setFeeRules([]);
+    setTitheSummary(EMPTY_TITHE);
+    setTitheReservations([]);
+    setTithePayments([]);
+    setSavingsGoals([]);
+    setSavingsGoalAccounts([]);
+    setSavingsAllocations([]);
+    setOtherReserveBalances([]);
+    setOtherReserveAllocations([]);
+    setDistributionTemplates([]);
+    setIncomeDistributions([]);
+    setCommitments([]);
+    setPlannedExpenses([]);
+    setPlannedExpensePayments([]);
+    setMonthlyBudgets([]);
+    setBudgetCategories([]);
+    setFinancialPlans([]);
+    setRecurringTransactions([]);
+    setNotifications([]);
+    setAuditLogs([]);
+    setBackups([]);
+    setSettings(null);
+    setError(null);
+  }, []);
+
   useEffect(() => {
+    clearAllState();
     if (user) {
       fetchAllData(true);
     } else {
-      setAccounts([]);
-      setTransactions([]);
-      setTransfers([]);
       setLoading(false);
     }
-  }, [user, fetchAllData]);
+  }, [user?.id, clearAllState, fetchAllData]);
 
   const refreshAll = useCallback(async () => {
     await fetchAllData(false);

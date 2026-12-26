@@ -14,6 +14,7 @@ import { PlanningPage } from './pages/PlanningPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { MorePage } from './pages/MorePage';
 import { MonthlyExpensesPage } from './pages/MonthlyExpensesPage';
+import { Modal } from './components/ui/Modal';
 import type {
   AppSection,
   PlannedMonthlyExpense,
@@ -23,8 +24,12 @@ import type {
 } from './types/finance';
 
 const AuthenticatedApp: React.FC = () => {
-  const { profile } = useAuth();
+  const { profile, passwordRecoveryMode, clearPasswordRecoveryMode, updatePassword } = useAuth();
   const { loading, error, accounts, refreshAll } = useFinance();
+
+  const [recoveryPw, setRecoveryPw] = useState('');
+  const [recoveryPwConfirm, setRecoveryPwConfirm] = useState('');
+  const [savingRecoveryPw, setSavingRecoveryPw] = useState(false);
 
   const [activeSection, setActiveSection] = useState<AppSection>('inicio');
   const [quickModal, setQuickModal] = useState<{
@@ -250,6 +255,83 @@ const AuthenticatedApp: React.FC = () => {
           onClose={() => setShowInitialBalances(false)}
         />
       )}
+
+      <Modal
+        open={passwordRecoveryMode}
+        onClose={() => clearPasswordRecoveryMode()}
+        title="Definir nova palavra-passe"
+        subtitle="A sua identidade foi confirmada. Introduza a nova palavra-passe da conta."
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (recoveryPw.length < 6) {
+              setToast('A palavra-passe deve ter pelo menos 6 caracteres.');
+              return;
+            }
+            if (recoveryPw !== recoveryPwConfirm) {
+              setToast('As palavras-passe não coincidem.');
+              return;
+            }
+            setSavingRecoveryPw(true);
+            try {
+              const res = await updatePassword(recoveryPw);
+              if (res.error) setToast(res.error);
+              else {
+                setRecoveryPw('');
+                setRecoveryPwConfirm('');
+                setToast('Palavra-passe redefinida com sucesso!');
+              }
+            } finally {
+              setSavingRecoveryPw(false);
+            }
+          }}
+          className="space-y-4"
+        >
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Nova palavra-passe *
+            </label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={recoveryPw}
+              onChange={(e) => setRecoveryPw(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Confirmar nova palavra-passe *
+            </label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={recoveryPwConfirm}
+              onChange={(e) => setRecoveryPwConfirm(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => clearPasswordRecoveryMode()}
+              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm"
+            >
+              Fechar
+            </button>
+            <button
+              type="submit"
+              disabled={savingRecoveryPw}
+              className="px-4 py-2 rounded-xl bg-[#0f2544] text-white text-sm font-semibold disabled:opacity-50"
+            >
+              {savingRecoveryPw ? 'A guardar...' : 'Guardar palavra-passe'}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {toast && (
         <div

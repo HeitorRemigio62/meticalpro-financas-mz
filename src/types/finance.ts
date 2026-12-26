@@ -13,6 +13,7 @@ export interface Profile {
   full_name: string;
   email: string;
   phone: string;
+  phone_verified: boolean;
   avatar_url: string;
   currency: string;
   locale: string;

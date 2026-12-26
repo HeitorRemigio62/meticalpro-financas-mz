@@ -12,11 +12,15 @@ import {
   Sun,
   RefreshCw,
   CalendarCheck2,
+  LogOut,
+  User as UserIcon,
 } from 'lucide-react';
 import type { AppSection, QuickActionType } from '../../types/finance';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useFinance } from '../../context/FinanceContext';
+import { formatMzPhoneFull } from '../../lib/phone';
+import { SignOutConfirmModal } from '../auth/SignOutConfirmModal';
 
 interface AppShellProps {
   activeSection: AppSection;
@@ -47,8 +51,10 @@ export const AppShell: React.FC<AppShellProps> = ({
   children,
 }) => {
   const { resolvedTheme, toggleTheme } = useTheme();
-  const { profile, user } = useAuth();
+  const { profile, user, signOut } = useAuth();
   const { notifications, refreshing, refreshAll, updateSettings } = useFinance();
+  const [profileMenuOpen, setProfileMenuOpen] = React.useState(false);
+  const [signOutModalOpen, setSignOutModalOpen] = React.useState(false);
 
   const handleQuickThemeToggle = () => {
     const next = toggleTheme();
@@ -132,17 +138,30 @@ export const AppShell: React.FC<AppShellProps> = ({
               <p className="text-xs font-semibold truncate text-slate-900 dark:text-white">
                 {displayName}
               </p>
-              <p className="text-[11px] text-slate-500 truncate">{user?.email}</p>
+              <p className="text-[11px] text-slate-500 truncate">
+                {profile?.phone ? formatMzPhoneFull(profile.phone) : user?.email}
+              </p>
             </div>
           </button>
-          <button
-            type="button"
-            onClick={handleQuickThemeToggle}
-            title="Alternar tema claro/escuro"
-            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-          >
-            {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={handleQuickThemeToggle}
+              title="Alternar tema claro/escuro"
+              className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <button
+              id="btn-signout-sidebar"
+              type="button"
+              onClick={() => setSignOutModalOpen(true)}
+              title="Terminar sessão"
+              className="p-2 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -159,7 +178,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             </h1>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 relative">
             <button
               type="button"
               onClick={() => refreshAll()}
@@ -200,12 +219,82 @@ export const AppShell: React.FC<AppShellProps> = ({
               <Plus className="w-4 h-4 stroke-[2.75]" />
               Nova movimentação
             </button>
+
+            {/* Menu de perfil do utilizador (visível em telemóveis e computadores) */}
+            <div className="relative">
+              <button
+                id="btn-profile-menu"
+                type="button"
+                onClick={() => setProfileMenuOpen((v) => !v)}
+                aria-expanded={profileMenuOpen}
+                aria-label="Menu do perfil"
+                className="w-8 h-8 rounded-full bg-[#0f2544] text-white text-xs font-bold flex items-center justify-center cursor-pointer ring-2 ring-transparent hover:ring-sky-300 transition"
+              >
+                {displayName.slice(0, 2).toUpperCase()}
+              </button>
+
+              {profileMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setProfileMenuOpen(false)}
+                  />
+                  <div
+                    id="profile-dropdown-menu"
+                    className="absolute right-0 mt-2 w-64 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl z-40 p-2 space-y-1"
+                  >
+                    <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {displayName}
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate">{user?.email}</p>
+                      {profile?.phone && (
+                        <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium truncate">
+                          {formatMzPhoneFull(profile.phone)}
+                        </p>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        onNavigate('mais');
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <UserIcon className="w-4 h-4" />
+                      Conta e segurança
+                    </button>
+
+                    <button
+                      id="btn-signout-menu"
+                      type="button"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        setSignOutModalOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      Terminar sessão
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </header>
 
         <main className="flex-1 p-3.5 sm:p-6 pb-36 sm:pb-32 lg:pb-8 max-w-7xl w-full mx-auto overflow-x-hidden">
           {children}
         </main>
+
+        <SignOutConfirmModal
+          open={signOutModalOpen}
+          onClose={() => setSignOutModalOpen(false)}
+          onConfirm={signOut}
+        />
       </div>
 
       {/* Botão flutuante permanente e bem destacado em telemóveis: + Nova movimentação */}
