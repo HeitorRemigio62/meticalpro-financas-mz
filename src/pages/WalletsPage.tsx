@@ -11,19 +11,34 @@ import {
   ArrowUpRight,
   ArrowLeftRight,
   HeartHandshake,
+  ShieldCheck,
+  PiggyBank,
 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { formatDateMZ, formatMT, parseAmountInput, sumExact } from '../lib/money';
 import {
   ACCOUNT_TYPE_LABELS,
+  RESERVE_PURPOSE_LABELS,
   type AccountBalance,
   type AccountType,
   type QuickActionType,
+  type ReservePurpose,
+  type TransferPurpose,
 } from '../types/finance';
 
 interface WalletsPageProps {
   onOpenInitialBalances: () => void;
-  onOpenQuickAction: (type?: QuickActionType, accountId?: string) => void;
+  onOpenQuickAction: (
+    type?: QuickActionType,
+    opts?:
+      | string
+      | {
+          accountId?: string;
+          toAccountId?: string;
+          transferPurpose?: TransferPurpose;
+          amount?: number;
+        }
+  ) => void;
   onToast: (msg: string) => void;
 }
 
@@ -49,10 +64,22 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
   onOpenQuickAction,
   onToast,
 }) => {
-  const { accounts, transactions, transfers, categories, createAccount, updateAccount } =
-    useFinance();
+  const {
+    accounts,
+    transactions,
+    transfers,
+    categories,
+    savingsGoals,
+    savingsGoalAccounts,
+    otherReserveBalances,
+    settings,
+    createAccount,
+    updateAccount,
+    updateSettings,
+  } = useFinance();
 
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
+  const [detailHistoryTab, setDetailHistoryTab] = useState<'all' | 'transfers' | 'fees'>('all');
   const [showModal, setShowModal] = useState(false);
   const [editingAccount, setEditingAccount] = useState<AccountBalance | null>(null);
 
@@ -61,6 +88,10 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
   const [accountType, setAccountType] = useState<AccountType>('bank');
   const [initialBalanceRaw, setInitialBalanceRaw] = useState('0');
   const [color, setColor] = useState('#1d4ed8');
+  const [isReserveWallet, setIsReserveWallet] = useState(false);
+  const [reservePurpose, setReservePurpose] = useState<ReservePurpose>('none');
+  const [setAsDefaultReserve, setSetAsDefaultReserve] = useState(false);
+  const [setAsDefaultTithe, setSetAsDefaultTithe] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -72,24 +103,49 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
   const totalReal = sumExact(accounts.map((a) => a.real_balance));
   const totalTithe = sumExact(accounts.map((a) => a.tithe_reserved));
   const totalSavings = sumExact(accounts.map((a) => a.savings_reserved));
+  const totalOther = sumExact(accounts.map((a) => a.other_reserved));
   const totalAvailable = sumExact(accounts.map((a) => a.available_balance));
+  const reserveWallets = useMemo(() => accounts.filter((a) => a.is_reserve_wallet), [accounts]);
 
   const grouped = useMemo(() => {
-    const groups: Array<{ type: AccountType; title: string; items: AccountBalance[] }> = [
-      { type: 'cash', title: 'Dinheiro físico', items: [] },
-      { type: 'mobile_wallet', title: 'Carteiras móveis', items: [] },
-      { type: 'bank', title: 'Contas bancárias', items: [] },
-      { type: 'other', title: 'Outras contas', items: [] },
+    const groups: Array<{ key: string; title: string; items: AccountBalance[] }> = [
+      { key: 'reserves', title: 'Carteiras de reservas', items: [] },
+      { key: 'cash', title: 'Dinheiro físico', items: [] },
+      { key: 'mobile_wallet', title: 'Carteiras móveis', items: [] },
+      { key: 'bank', title: 'Contas bancárias', items: [] },
+      { key: 'other', title: 'Outras contas', items: [] },
     ];
     for (const acc of accounts) {
-      const g = groups.find((x) => x.type === acc.account_type) ?? groups[3];
-      g.items.push(acc);
+      if (acc.is_reserve_wallet) {
+        groups[0].items.push(acc);
+      } else {
+        const g = groups.find((x) => x.key === acc.account_type) ?? groups[4];
+        g.items.push(acc);
+      }
     }
     return groups.filter((g) => g.items.length > 0);
   }, [accounts]);
 
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
   const accMap = useMemo(() => new Map(accounts.map((a) => [a.id, a.name])), [accounts]);
+  const goalMap = useMemo(() => new Map(savingsGoals.map((g) => [g.id, g.name])), [savingsGoals]);
+
+  // Alocações detalhadas por objectivo e outra reserva na conta seleccionada
+  const selectedGoalAllocations = useMemo(() => {
+    if (!selectedAccount) return [];
+    return savingsGoalAccounts
+      .filter((sa) => sa.account_id === selectedAccount.id && sa.reserved_amount > 0)
+      .map((sa) => ({
+        goalId: sa.goal_id,
+        goalName: goalMap.get(sa.goal_id) ?? 'Objectivo de poupança',
+        amount: sa.reserved_amount,
+      }));
+  }, [selectedAccount, savingsGoalAccounts, goalMap]);
+
+  const selectedOtherReserves = useMemo(() => {
+    if (!selectedAccount) return [];
+    return otherReserveBalances.filter((o) => o.account_id === selectedAccount.id && o.reserved_amount > 0);
+  }, [selectedAccount, otherReserveBalances]);
 
   // Histórico combinado da conta seleccionada
   const selectedHistory = useMemo(() => {
@@ -98,6 +154,8 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
       id: string;
       date: string;
       kind: 'income' | 'expense' | 'tithe_payment' | 'transfer_in' | 'transfer_out';
+      isTransfer: boolean;
+      isFee: boolean;
       title: string;
       subtitle: string;
       signedAmount: number;
@@ -109,6 +167,8 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
         id: `tx-${tx.id}`,
         date: tx.transaction_date,
         kind: tx.type,
+        isTransfer: false,
+        isFee: tx.is_transfer_fee,
         title: tx.description || (tx.type === 'income' ? 'Entrada' : 'Despesa'),
         subtitle:
           tx.type === 'tithe_payment'
@@ -121,13 +181,25 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
     }
 
     for (const tr of transfers) {
+      const purposeTag =
+        tr.transfer_purpose === 'savings'
+          ? ` • Poupança: ${goalMap.get(tr.savings_goal_id ?? '') ?? 'Objectivo'}`
+          : tr.transfer_purpose === 'tithe'
+          ? ' • Reserva de Dízimo'
+          : tr.transfer_purpose === 'other_reserve'
+          ? ` • ${tr.other_reserve_name || 'Outra reserva'}`
+          : '';
       if (tr.from_account_id === selectedAccount.id) {
         items.push({
           id: `tr-out-${tr.id}`,
           date: tr.transfer_date,
           kind: 'transfer_out',
+          isTransfer: true,
+          isFee: false,
           title: `Transferência para ${accMap.get(tr.to_account_id) ?? 'Outra conta'}`,
-          subtitle: tr.description || 'Transferência enviada',
+          subtitle: `${tr.description || 'Transferência enviada'}${purposeTag}${
+            tr.fee_amount > 0 ? ` • Taxa: ${formatMT(tr.fee_amount)}` : ''
+          }`,
           signedAmount: -tr.net_received,
         });
       }
@@ -136,22 +208,34 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
           id: `tr-in-${tr.id}`,
           date: tr.transfer_date,
           kind: 'transfer_in',
+          isTransfer: true,
+          isFee: false,
           title: `Transferência de ${accMap.get(tr.from_account_id) ?? 'Outra conta'}`,
-          subtitle: tr.description || 'Transferência recebida',
+          subtitle: `${tr.description || 'Transferência recebida'}${purposeTag}`,
           signedAmount: tr.net_received,
         });
       }
     }
 
-    return items.sort((a, b) => b.date.localeCompare(a.date));
-  }, [selectedAccount, transactions, transfers, catMap, accMap]);
+    return items
+      .filter((i) => {
+        if (detailHistoryTab === 'transfers') return i.isTransfer;
+        if (detailHistoryTab === 'fees') return i.isFee;
+        return true;
+      })
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [selectedAccount, transactions, transfers, catMap, accMap, goalMap, detailHistoryTab]);
 
-  const openCreateModal = () => {
+  const openCreateModal = (reserveDefault = false) => {
     setEditingAccount(null);
-    setName('');
-    setAccountType('bank');
+    setName(reserveDefault ? 'Reserva Financeira' : '');
+    setAccountType(reserveDefault ? 'other' : 'bank');
     setInitialBalanceRaw('0');
-    setColor('#1d4ed8');
+    setColor(reserveDefault ? '#0f766e' : '#1d4ed8');
+    setIsReserveWallet(reserveDefault);
+    setReservePurpose(reserveDefault ? 'general' : 'none');
+    setSetAsDefaultReserve(reserveDefault);
+    setSetAsDefaultTithe(false);
     setFormError(null);
     setShowModal(true);
   };
@@ -162,6 +246,10 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
     setAccountType(acc.account_type);
     setInitialBalanceRaw(String(acc.initial_balance));
     setColor(acc.color);
+    setIsReserveWallet(acc.is_reserve_wallet);
+    setReservePurpose(acc.reserve_purpose || 'none');
+    setSetAsDefaultReserve(settings?.default_savings_reserve_account_id === acc.id);
+    setSetAsDefaultTithe(settings?.default_tithe_reserve_account_id === acc.id);
     setFormError(null);
     setShowModal(true);
   };
@@ -176,23 +264,52 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
     setFormError(null);
     try {
       const initialBalance = parseAmountInput(initialBalanceRaw);
+      const effectivePurpose: ReservePurpose = isReserveWallet
+        ? reservePurpose === 'none'
+          ? 'general'
+          : reservePurpose
+        : 'none';
+
+      let targetAccId = editingAccount?.id;
       if (editingAccount) {
         await updateAccount(editingAccount.id, {
           name: name.trim(),
           account_type: accountType,
           initial_balance: initialBalance,
           color,
+          is_reserve_wallet: isReserveWallet,
+          reserve_purpose: effectivePurpose,
         });
         onToast(`Conta "${name.trim()}" actualizada com sucesso.`);
       } else {
-        await createAccount({
+        targetAccId = await createAccount({
           name: name.trim(),
           account_type: accountType,
           initial_balance: initialBalance,
           color,
+          is_reserve_wallet: isReserveWallet,
+          reserve_purpose: effectivePurpose,
         });
         onToast(`Conta "${name.trim()}" criada com sucesso.`);
       }
+
+      if (targetAccId) {
+        const settingsPatch: Record<string, string | null> = {};
+        if (setAsDefaultReserve) {
+          settingsPatch.default_savings_reserve_account_id = targetAccId;
+        } else if (editingAccount && settings?.default_savings_reserve_account_id === targetAccId) {
+          settingsPatch.default_savings_reserve_account_id = null;
+        }
+        if (setAsDefaultTithe) {
+          settingsPatch.default_tithe_reserve_account_id = targetAccId;
+        } else if (editingAccount && settings?.default_tithe_reserve_account_id === targetAccId) {
+          settingsPatch.default_tithe_reserve_account_id = null;
+        }
+        if (Object.keys(settingsPatch).length > 0) {
+          await updateSettings(settingsPatch);
+        }
+      }
+
       setShowModal(false);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Erro ao guardar conta.');
@@ -212,7 +329,9 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
             </p>
             <p className="text-3xl font-bold tabular-nums mt-1">{formatMT(totalReal)}</p>
             <p className="text-xs text-slate-300 mt-1">
-              Saldo real físico/bancário antes de deduzir reservas virtuais
+              {reserveWallets.length > 0
+                ? `${reserveWallets.length} carteira(s) dedicada(s) a reservas configurada(s)`
+                : 'Pode designar ou criar carteiras específicas para reservas, poupanças e dízimo'}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -225,9 +344,18 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
               Saldos iniciais
             </button>
             <button
+              id="btn-add-reserve-wallet"
+              type="button"
+              onClick={() => openCreateModal(true)}
+              className="px-3.5 py-2 rounded-xl bg-teal-500/90 hover:bg-teal-500 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              Nova carteira de reserva
+            </button>
+            <button
               id="btn-add-wallet"
               type="button"
-              onClick={openCreateModal}
+              onClick={() => openCreateModal(false)}
               className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
@@ -236,7 +364,7 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-3 mt-5 pt-4 border-t border-white/15">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-4 border-t border-white/15">
           <div>
             <span className="text-[11px] text-slate-300 block">Dízimo reservado</span>
             <span className="text-sm sm:text-base font-bold tabular-nums text-amber-300">
@@ -250,7 +378,13 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
             </span>
           </div>
           <div>
-            <span className="text-[11px] text-slate-300 block">Saldo disponível</span>
+            <span className="text-[11px] text-slate-300 block">Outras reservas</span>
+            <span className="text-sm sm:text-base font-bold tabular-nums text-teal-300">
+              {formatMT(totalOther)}
+            </span>
+          </div>
+          <div>
+            <span className="text-[11px] text-slate-300 block">Saldo disponível livre</span>
             <span
               className={`text-sm sm:text-base font-bold tabular-nums ${
                 totalAvailable < 0 ? 'text-red-300' : 'text-emerald-300'
@@ -264,104 +398,158 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
 
       {/* Lista de carteiras agrupadas */}
       {grouped.map((group) => (
-        <section key={group.type} className="space-y-3">
+        <section key={group.key} className="space-y-3">
           <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
             {group.title}
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {group.items.map((acc) => (
-              <div
-                key={acc.id}
-                onClick={() => setSelectedAccountId(acc.id)}
-                className={`bg-white dark:bg-slate-900 rounded-2xl border p-5 transition cursor-pointer ${
-                  selectedAccountId === acc.id
-                    ? 'border-[#0f2544] ring-2 ring-[#0f2544]/20'
-                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2 mb-4">
-                  <div className="flex items-center gap-3">
-                    <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center text-white"
-                      style={{ backgroundColor: acc.color }}
-                    >
-                      <AccountTypeIcon type={acc.account_type} className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h3 className="font-bold text-base text-slate-900 dark:text-white leading-tight">
-                        {acc.name}
-                      </h3>
-                      <span className="text-xs text-slate-500">
-                        {ACCOUNT_TYPE_LABELS[acc.account_type]}
-                      </span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openEditModal(acc);
-                    }}
-                    title="Editar conta"
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <Edit3 className="w-4 h-4" />
-                  </button>
-                </div>
+            {group.items.map((acc) => {
+              const isDefaultReserve = settings?.default_savings_reserve_account_id === acc.id;
+              const isDefaultTithe = settings?.default_tithe_reserve_account_id === acc.id;
 
-                <div className="space-y-2 text-xs">
-                  <div className="flex justify-between items-baseline">
-                    <span className="text-slate-500">Saldo disponível</span>
-                    <span
-                      className={`text-lg font-bold tabular-nums ${
-                        acc.available_balance < 0
-                          ? 'text-red-600 dark:text-red-400'
-                          : 'text-emerald-700 dark:text-emerald-400'
-                      }`}
+              return (
+                <div
+                  key={acc.id}
+                  onClick={() => setSelectedAccountId(acc.id)}
+                  className={`bg-white dark:bg-slate-900 rounded-2xl border p-5 transition cursor-pointer ${
+                    selectedAccountId === acc.id
+                      ? 'border-[#0f2544] ring-2 ring-[#0f2544]/20'
+                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2 mb-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0"
+                        style={{ backgroundColor: acc.color }}
+                      >
+                        {acc.is_reserve_wallet ? (
+                          <ShieldCheck className="w-5 h-5" />
+                        ) : (
+                          <AccountTypeIcon type={acc.account_type} className="w-5 h-5" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="font-bold text-base text-slate-900 dark:text-white leading-tight truncate">
+                          {acc.name}
+                        </h3>
+                        <span className="text-xs text-slate-500 block truncate">
+                          {acc.is_reserve_wallet
+                            ? RESERVE_PURPOSE_LABELS[acc.reserve_purpose]
+                            : ACCOUNT_TYPE_LABELS[acc.account_type]}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openEditModal(acc);
+                      }}
+                      title="Editar conta"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                     >
-                      {formatMT(acc.available_balance)}
-                    </span>
+                      <Edit3 className="w-4 h-4" />
+                    </button>
                   </div>
-                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 grid grid-cols-3 gap-2">
-                    <div>
-                      <span className="text-[11px] text-slate-400 block">Saldo real</span>
-                      <span className="font-semibold tabular-nums text-slate-800 dark:text-slate-200">
-                        {formatMT(acc.real_balance)}
+
+                  {(isDefaultReserve || isDefaultTithe || acc.is_reserve_wallet) && (
+                    <div className="flex flex-wrap gap-1.5 mb-3">
+                      {acc.is_reserve_wallet && (
+                        <span className="px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 text-[10px] font-semibold">
+                          Carteira de reserva
+                        </span>
+                      )}
+                      {isDefaultReserve && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
+                          Destino padrão de reservas
+                        </span>
+                      )}
+                      {isDefaultTithe && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
+                          Carteira padrão de dízimo
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="space-y-2 text-xs">
+                    <div className="flex justify-between items-baseline">
+                      <span className="text-slate-500">
+                        {acc.is_reserve_wallet ? 'Não alocado (livre)' : 'Saldo disponível'}
+                      </span>
+                      <span
+                        className={`text-lg font-bold tabular-nums ${
+                          acc.available_balance < 0
+                            ? 'text-red-600 dark:text-red-400'
+                            : 'text-emerald-700 dark:text-emerald-400'
+                        }`}
+                      >
+                        {formatMT(acc.available_balance)}
                       </span>
                     </div>
-                    <div>
-                      <span className="text-[11px] text-slate-400 block">Dízimo</span>
-                      <span className="font-semibold tabular-nums text-amber-600 dark:text-amber-400">
-                        {formatMT(acc.tithe_reserved)}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-slate-400 block">Poupança</span>
-                      <span className="font-semibold tabular-nums text-sky-700 dark:text-sky-400">
-                        {formatMT(acc.savings_reserved)}
-                      </span>
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 grid grid-cols-3 gap-2">
+                      <div>
+                        <span className="text-[11px] text-slate-400 block">Saldo real</span>
+                        <span className="font-semibold tabular-nums text-slate-800 dark:text-slate-200">
+                          {formatMT(acc.real_balance)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-slate-400 block">Dízimo</span>
+                        <span className="font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+                          {formatMT(acc.tithe_reserved)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-slate-400 block">Poupança / Outras</span>
+                        <span className="font-semibold tabular-nums text-sky-700 dark:text-sky-400">
+                          {formatMT(sumExact([acc.savings_reserved, acc.other_reserved]))}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       ))}
 
-      {/* Painel de detalhes da conta seleccionada */}
+      {/* Painel de detalhes da conta seleccionada (Secção 6.2) */}
       {selectedAccount && (
-        <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-5">
+        <section
+          id="wallet-details-panel"
+          className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-5"
+        >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
             <div>
               <h3 className="font-bold text-lg text-slate-900 dark:text-white">
-                Extracto e cálculo contabilístico — {selectedAccount.name}
+                Detalhes e extracto — {selectedAccount.name}
               </h3>
               <p className="text-xs text-slate-500">
-                Saldo real = Inicial + Entradas + Transf. recebidas - Despesas - Dízimos pagos - Transf. enviadas
+                Saldo disponível = Saldo real − Dízimo − Poupanças − Outras reservas (sem dupla dedução)
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenQuickAction('transfer', {
+                    toAccountId: selectedAccount.id,
+                    transferPurpose:
+                      selectedAccount.reserve_purpose === 'tithe'
+                        ? 'tithe'
+                        : selectedAccount.is_reserve_wallet
+                        ? 'savings'
+                        : 'normal',
+                  })
+                }
+                className="px-3 py-1.5 rounded-lg bg-[#0f2544] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <PiggyBank className="w-3.5 h-3.5" />
+                Transferir / Reservar para aqui
+              </button>
               <button
                 type="button"
                 onClick={() => onOpenQuickAction('income', selectedAccount.id)}
@@ -386,6 +574,80 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
             </div>
           </div>
 
+          {/* Decomposição de Reservas na Carteira (Secção 6.2) */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60">
+              <span className="text-slate-500 block">Saldo real</span>
+              <span className="font-bold tabular-nums text-sm">{formatMT(selectedAccount.real_balance)}</span>
+            </div>
+            <div className="p-3 rounded-xl bg-sky-50/70 dark:bg-sky-950/30">
+              <span className="text-slate-500 block">Alocado a poupanças</span>
+              <span className="font-bold tabular-nums text-sm text-sky-700 dark:text-sky-400">
+                {formatMT(selectedAccount.savings_reserved)}
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30">
+              <span className="text-slate-500 block">Alocado a dízimo</span>
+              <span className="font-bold tabular-nums text-sm text-amber-700 dark:text-amber-400">
+                {formatMT(selectedAccount.tithe_reserved)}
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-teal-50/70 dark:bg-teal-950/30">
+              <span className="text-slate-500 block">Outras reservas</span>
+              <span className="font-bold tabular-nums text-sm text-teal-700 dark:text-teal-400">
+                {formatMT(selectedAccount.other_reserved)}
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30">
+              <span className="text-slate-500 block">Valor não alocado</span>
+              <span className="font-bold tabular-nums text-sm text-emerald-700 dark:text-emerald-400">
+                {formatMT(selectedAccount.available_balance)}
+              </span>
+            </div>
+          </div>
+
+          {/* Distribuição detalhada se guardar vários objectivos ou outras reservas */}
+          {(selectedGoalAllocations.length > 0 || selectedOtherReserves.length > 0) && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {selectedGoalAllocations.length > 0 && (
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 space-y-2">
+                  <h4 className="font-bold text-xs uppercase tracking-wide text-slate-500">
+                    Objectivos de poupança guardados nesta carteira
+                  </h4>
+                  <div className="space-y-1.5 text-xs">
+                    {selectedGoalAllocations.map((g) => (
+                      <div key={g.goalId} className="flex justify-between">
+                        <span className="font-medium text-slate-800 dark:text-slate-200">{g.goalName}</span>
+                        <span className="font-bold tabular-nums text-sky-700 dark:text-sky-400">
+                          {formatMT(g.amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {selectedOtherReserves.length > 0 && (
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 space-y-2">
+                  <h4 className="font-bold text-xs uppercase tracking-wide text-slate-500">
+                    Outras reservas nesta carteira
+                  </h4>
+                  <div className="space-y-1.5 text-xs">
+                    {selectedOtherReserves.map((o) => (
+                      <div key={o.reserve_name} className="flex justify-between">
+                        <span className="font-medium text-slate-800 dark:text-slate-200">{o.reserve_name}</span>
+                        <span className="font-bold tabular-nums text-teal-700 dark:text-teal-400">
+                          {formatMT(o.reserved_amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Resumo contabilístico dos fluxos */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60">
               <span className="text-slate-500 block">Saldo inicial</span>
@@ -404,7 +666,7 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
               </span>
             </div>
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60">
-              <span className="text-slate-500 block">Despesas + Taxas</span>
+              <span className="text-slate-500 block">Despesas (Taxas: {formatMT(selectedAccount.total_transfer_fees)})</span>
               <span className="font-bold tabular-nums text-sm text-red-600 dark:text-red-400">
                 -{formatMT(selectedAccount.total_expenses)}
               </span>
@@ -424,12 +686,36 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
           </div>
 
           <div>
-            <h4 className="font-semibold text-sm text-slate-800 dark:text-slate-200 mb-3">
-              Histórico desta conta ({selectedHistory.length})
-            </h4>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h4 className="font-semibold text-sm text-slate-800 dark:text-slate-200">
+                Histórico desta carteira ({selectedHistory.length})
+              </h4>
+              <div className="flex gap-1.5 text-xs">
+                {(
+                  [
+                    { id: 'all', label: 'Tudo' },
+                    { id: 'transfers', label: 'Transferências' },
+                    { id: 'fees', label: 'Taxas' },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setDetailHistoryTab(t.id)}
+                    className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                      detailHistoryTab === t.id
+                        ? 'bg-[#0f2544] text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
             {selectedHistory.length === 0 ? (
               <p className="text-xs text-slate-500 py-6 text-center">
-                Ainda não existem movimentações nesta conta.
+                Ainda não existem movimentações nesta selecção.
               </p>
             ) : (
               <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-80 overflow-y-auto">
@@ -448,7 +734,7 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
                       </div>
                       <div className="min-w-0">
                         <p className="text-sm font-medium truncate">{item.title}</p>
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-slate-500 truncate">
                           {item.subtitle} • {formatDateMZ(item.date)}
                         </p>
                       </div>
@@ -470,11 +756,11 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
         </section>
       )}
 
-      {/* Modal Criar / Editar Conta */}
+      {/* Modal Criar / Editar Conta ou Carteira de Reserva */}
       {showModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 w-full max-w-md p-5 shadow-xl">
-            <div className="flex items-center justify-between mb-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 w-full max-w-md max-h-[92dvh] flex flex-col shadow-xl">
+            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <h3 className="font-bold text-base">
                 {editingAccount ? 'Editar conta ou carteira' : 'Nova carteira ou conta'}
               </h3>
@@ -487,54 +773,115 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
               </button>
             </div>
 
-            {formError && (
-              <div className="mb-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 px-3 py-2 text-xs text-red-700 dark:text-red-300">
-                {formError}
-              </div>
-            )}
+            <form onSubmit={handleSaveAccount} className="p-5 space-y-4 overflow-y-auto">
+              {formError && (
+                <div className="rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 px-3 py-2 text-xs text-red-700 dark:text-red-300">
+                  {formError}
+                </div>
+              )}
 
-            <form onSubmit={handleSaveAccount} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  Nome da conta *
+                  Nome da conta / carteira *
                 </label>
                 <input
+                  id="wallet-name-input"
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Ex.: Standard Bank, mKesh, Cofre..."
+                  placeholder="Ex.: Reserva Financeira, Dízimo, Standard Bank..."
                   className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  Tipo de conta
-                </label>
-                <select
-                  value={accountType}
-                  onChange={(e) => setAccountType(e.target.value as AccountType)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-                >
-                  <option value="cash">Dinheiro físico</option>
-                  <option value="mobile_wallet">Carteira móvel</option>
-                  <option value="bank">Conta bancária</option>
-                  <option value="other">Outra conta</option>
-                </select>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    Tipo de conta
+                  </label>
+                  <select
+                    value={accountType}
+                    onChange={(e) => setAccountType(e.target.value as AccountType)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                  >
+                    <option value="cash">Dinheiro físico</option>
+                    <option value="mobile_wallet">Carteira móvel</option>
+                    <option value="bank">Conta bancária</option>
+                    <option value="other">Outra conta</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    Saldo inicial (MT)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={initialBalanceRaw}
+                    onChange={(e) => setInitialBalanceRaw(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm tabular-nums"
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  Saldo inicial (MT)
+              {/* Configuração como Carteira de Reservas (Parte 1) */}
+              <div className="p-3.5 rounded-xl border border-teal-200 dark:border-teal-900 bg-teal-50/60 dark:bg-teal-950/30 space-y-2.5">
+                <label className="flex items-center justify-between gap-2 cursor-pointer text-xs">
+                  <div>
+                    <span className="font-bold text-slate-900 dark:text-white block">
+                      Carteira específica para reservas
+                    </span>
+                    <span className="text-slate-500">
+                      Separar dinheiro reservado (poupanças, dízimo, fundo de emergência)
+                    </span>
+                  </div>
+                  <input
+                    id="wallet-is-reserve-toggle"
+                    type="checkbox"
+                    checked={isReserveWallet}
+                    onChange={(e) => {
+                      setIsReserveWallet(e.target.checked);
+                      if (e.target.checked && reservePurpose === 'none') {
+                        setReservePurpose('general');
+                      }
+                    }}
+                    className="w-4.5 h-4.5 accent-teal-700 cursor-pointer"
+                  />
                 </label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={initialBalanceRaw}
-                  onChange={(e) => setInitialBalanceRaw(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm tabular-nums"
-                />
+
+                {isReserveWallet && (
+                  <div className="space-y-2 pt-1">
+                    <select
+                      value={reservePurpose === 'none' ? 'general' : reservePurpose}
+                      onChange={(e) => setReservePurpose(e.target.value as ReservePurpose)}
+                      className="w-full px-3 py-2 rounded-lg border border-teal-200 dark:border-teal-800 bg-white dark:bg-slate-900 text-xs"
+                    >
+                      <option value="general">Reserva financeira geral</option>
+                      <option value="savings">Poupanças e objectivos</option>
+                      <option value="tithe">Carteira de dízimo</option>
+                      <option value="emergency">Fundo de emergência</option>
+                    </select>
+
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={setAsDefaultReserve}
+                        onChange={(e) => setSetAsDefaultReserve(e.target.checked)}
+                      />
+                      Definir como carteira de destino padrão das reservas
+                    </label>
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={setAsDefaultTithe}
+                        onChange={(e) => setSetAsDefaultTithe(e.target.checked)}
+                      />
+                      Definir como carteira padrão de dízimo
+                    </label>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -565,6 +912,7 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
                   Cancelar
                 </button>
                 <button
+                  id="wallet-save-submit"
                   type="submit"
                   disabled={saving}
                   className="px-4 py-2 rounded-xl bg-[#0f2544] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"

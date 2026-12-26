@@ -8,6 +8,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   Info,
+  ArrowLeftRight,
+  ShieldCheck,
 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { SavingsGoalsPanel } from '../components/planning/SavingsGoalsPanel';
@@ -21,14 +23,25 @@ import {
   sumExact,
   todayISO,
 } from '../lib/money';
+import type { QuickActionType, TransferPurpose } from '../types/finance';
 
 interface PlanningPageProps {
   onToast: (msg: string) => void;
+  onOpenQuickAction?: (
+    type?: QuickActionType,
+    opts?: {
+      fromAccountId?: string;
+      toAccountId?: string;
+      transferPurpose?: TransferPurpose;
+      amount?: number;
+      goalId?: string;
+    }
+  ) => void;
 }
 
 type PlanTab = 'tithe' | 'savings' | 'budgets' | 'monthly_plan';
 
-export const PlanningPage: React.FC<PlanningPageProps> = ({ onToast }) => {
+export const PlanningPage: React.FC<PlanningPageProps> = ({ onToast, onOpenQuickAction }) => {
   const {
     accounts,
     categories,
@@ -40,6 +53,9 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({ onToast }) => {
     monthlyBudgets,
     budgetCategories,
     financialPlans,
+    settings,
+    createAccount,
+    updateSettings,
     createTithePayment,
     deleteTithePayment,
     saveBudgetCategoryLimit,
@@ -56,7 +72,11 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({ onToast }) => {
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
   // ====== 1. DÍZIMO ======
-  const [tithePayAccount, setTithePayAccount] = useState(() => accounts.find((a) => a.tithe_reserved > 0)?.id ?? accounts[0]?.id ?? '');
+  const [tithePayAccount, setTithePayAccount] = useState(() => {
+    const pref = settings?.default_tithe_reserve_account_id;
+    const prefAcc = pref ? accounts.find((a) => a.id === pref && a.tithe_reserved > 0) : null;
+    return prefAcc?.id ?? accounts.find((a) => a.tithe_reserved > 0)?.id ?? accounts[0]?.id ?? '';
+  });
   const [titheReserveAccount, setTitheReserveAccount] = useState('');
   const [titheAmountRaw, setTitheAmountRaw] = useState('');
   const [tithePayDate, setTithePayDate] = useState(todayISO());
@@ -478,23 +498,134 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({ onToast }) => {
 
             {/* Reservas por Conta + Histórico de Pagamentos */}
             <div className="lg:col-span-7 space-y-5">
-              {/* Reservas por conta */}
-              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
-                <h3 className="font-bold text-sm mb-3">Reserva de dízimo por carteira</h3>
+              {/* Reservas por conta com atalho para transferir para carteira específica de dízimo */}
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-bold text-sm">Reserva de dízimo por carteira</h3>
+                  {onOpenQuickAction && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenQuickAction('transfer', {
+                          fromAccountId:
+                            accounts.find(
+                              (a) =>
+                                a.tithe_reserved > 0 &&
+                                a.id !== settings?.default_tithe_reserve_account_id
+                            )?.id ?? accounts.find((a) => a.tithe_reserved > 0)?.id,
+                          toAccountId: settings?.default_tithe_reserve_account_id ?? undefined,
+                          transferPurpose: 'tithe',
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                      Transferir para carteira de dízimo
+                    </button>
+                  )}
+                </div>
+
+                {/* Configuração da carteira específica de dízimo (Parte 5.1) */}
+                <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <div className="flex-1 min-w-0">
+                    <label className="block font-semibold text-amber-900 dark:text-amber-200 mb-1">
+                      Carteira específica para guardar o dízimo
+                    </label>
+                    <select
+                      id="tithe-default-wallet-select"
+                      value={settings?.default_tithe_reserve_account_id ?? ''}
+                      onChange={async (e) => {
+                        await updateSettings({
+                          default_tithe_reserve_account_id: e.target.value || null,
+                        });
+                        onToast('Carteira específica de dízimo actualizada.');
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 bg-white dark:bg-slate-900 text-xs font-semibold"
+                    >
+                      <option value="">Sem carteira específica configurada</option>
+                      {accounts.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name} (Real: {formatMT(a.real_balance)} | Díz. res.: {formatMT(a.tithe_reserved)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const existing = accounts.find(
+                        (a) => a.name.toLowerCase() === 'dízimo' || a.reserve_purpose === 'tithe'
+                      );
+                      if (existing) {
+                        await updateSettings({ default_tithe_reserve_account_id: existing.id });
+                        onToast(`Carteira "${existing.name}" definida como carteira de dízimo.`);
+                        return;
+                      }
+                      const createdId = await createAccount({
+                        name: 'Dízimo',
+                        account_type: 'other',
+                        initial_balance: 0,
+                        color: '#d97706',
+                        is_reserve_wallet: true,
+                        reserve_purpose: 'tithe',
+                      });
+                      if (createdId) {
+                        await updateSettings({ default_tithe_reserve_account_id: createdId });
+                      }
+                      onToast('Carteira específica "Dízimo" criada e activada!');
+                    }}
+                    className="px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    Criar carteira "Dízimo"
+                  </button>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {accounts.map((acc) => (
                     <div
                       key={acc.id}
-                      className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 text-xs"
+                      className="flex items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 text-xs"
                     >
-                      <span className="font-semibold">{acc.name}</span>
-                      <span
-                        className={`font-bold tabular-nums ${
-                          acc.tithe_reserved > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-400'
-                        }`}
-                      >
-                        {formatMT(acc.tithe_reserved)}
-                      </span>
+                      <div className="min-w-0">
+                        <span className="font-semibold block truncate">
+                          {acc.name}
+                          {settings?.default_tithe_reserve_account_id === acc.id && (
+                            <span className="ml-1.5 text-[10px] text-amber-700 dark:text-amber-400">
+                              (Carteira de dízimo)
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`font-bold tabular-nums ${
+                            acc.tithe_reserved > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-400'
+                          }`}
+                        >
+                          {formatMT(acc.tithe_reserved)}
+                        </span>
+                        {onOpenQuickAction &&
+                          acc.tithe_reserved > 0 &&
+                          settings?.default_tithe_reserve_account_id &&
+                          settings.default_tithe_reserve_account_id !== acc.id && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenQuickAction('transfer', {
+                                  fromAccountId: acc.id,
+                                  toAccountId: settings.default_tithe_reserve_account_id ?? undefined,
+                                  transferPurpose: 'tithe',
+                                  amount: acc.tithe_reserved,
+                                })
+                              }
+                              title="Mover reserva para carteira de dízimo"
+                              className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[10px] font-semibold cursor-pointer"
+                            >
+                              Mover
+                            </button>
+                          )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -583,9 +714,11 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({ onToast }) => {
       )}
 
       {/* ================================================================
-          MÓDULO 2: POUPANÇAS E OBJECTIVOS (RESERVAS VIRTUAIS EM CONTAS REAIS)
+          MÓDULO 2: POUPANÇAS, CARTEIRAS DE RESERVA E OBJECTIVOS
          ================================================================ */}
-      {tab === 'savings' && <SavingsGoalsPanel onToast={onToast} />}
+      {tab === 'savings' && (
+        <SavingsGoalsPanel onToast={onToast} onOpenQuickAction={onOpenQuickAction} />
+      )}
 
       {/* ================================================================
           MÓDULO 3: ORÇAMENTOS MENSAIS

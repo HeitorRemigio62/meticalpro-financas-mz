@@ -114,6 +114,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     () => sumExact(accounts.map((a) => a.savings_reserved)),
     [accounts]
   );
+  const totalOtherReserved = useMemo(
+    () => sumExact(accounts.map((a) => a.other_reserved)),
+    [accounts]
+  );
 
   // Resumo global dos objectivos de poupança para o painel Início
   const totalSavingsTarget = useMemo(
@@ -286,7 +290,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <div className="mt-3 pt-3 border-t border-white/15 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-slate-300">
             <span className="whitespace-nowrap">Saldo real: {formatMT(totalReal)}</span>
             <span className="whitespace-nowrap">
-              Reservado: {formatMT(sumExact([totalTitheReserved, totalSavingsReserved]))}
+              Reservado: {formatMT(sumExact([totalTitheReserved, totalSavingsReserved, totalOtherReserved]))}
             </span>
           </div>
         </div>
@@ -697,8 +701,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </p>
                     <p className="text-[11px] text-slate-500">
                       Real: {formatMT(acc.real_balance)}
-                      {acc.tithe_reserved + acc.savings_reserved > 0
-                        ? ` • Res.: ${formatMT(sumExact([acc.tithe_reserved, acc.savings_reserved]))}`
+                      {acc.tithe_reserved + acc.savings_reserved + acc.other_reserved > 0
+                        ? ` • Res.: ${formatMT(sumExact([acc.tithe_reserved, acc.savings_reserved, acc.other_reserved]))}`
                         : ''}
                     </p>
                   </div>

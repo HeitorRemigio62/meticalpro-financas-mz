@@ -1,8 +1,10 @@
 export type AccountType = 'cash' | 'mobile_wallet' | 'bank' | 'other';
+export type ReservePurpose = 'none' | 'general' | 'savings' | 'tithe' | 'emergency';
 export type TransactionType = 'income' | 'expense' | 'tithe_payment';
 export type FeeMode = 'additional' | 'deducted';
 export type FeeRuleType = 'fixed' | 'percentage' | 'fixed_plus_percentage';
 export type FeeReserveSource = 'available' | 'savings' | 'tithe';
+export type TransferPurpose = 'normal' | 'savings' | 'tithe' | 'other_reserve';
 export type SavingsGoalStatus = 'active' | 'completed' | 'paused';
 export type SavingsAllocationType = 'deposit' | 'withdrawal' | 'transfer_out' | 'transfer_in';
 
@@ -29,6 +31,8 @@ export interface AccountBalance {
   color: string;
   icon: string;
   is_active: boolean;
+  is_reserve_wallet: boolean;
+  reserve_purpose: ReservePurpose;
   sort_order: number;
   total_income: number;
   total_expenses: number;
@@ -39,6 +43,7 @@ export interface AccountBalance {
   real_balance: number;
   tithe_reserved: number;
   savings_reserved: number;
+  other_reserved: number;
   available_balance: number;
   created_at: string;
   updated_at: string;
@@ -98,8 +103,12 @@ export interface TransferRecord {
   net_received: number;
   tithe_reserve_transferred: number;
   savings_reserve_transferred: number;
+  other_reserve_transferred: number;
   fee_reserve_source: FeeReserveSource;
   fee_savings_goal_id: string | null;
+  transfer_purpose: TransferPurpose;
+  savings_goal_id: string | null;
+  other_reserve_name: string;
   transfer_date: string;
   description: string;
   notes: string;
@@ -170,6 +179,9 @@ export interface SavingsGoalSummary {
   status: SavingsGoalStatus;
   target_amount: number;
   target_date: string | null;
+  default_account_id: string | null;
+  planned_monthly_contribution: number;
+  current_month_contributed: number;
   description: string;
   icon: string;
   color: string;
@@ -203,6 +215,29 @@ export interface SavingsAllocation {
   transfer_id: string | null;
   created_at: string;
   updated_at?: string;
+}
+
+export interface OtherReserveAllocation {
+  id: string;
+  user_id: string;
+  account_id: string;
+  reserve_name: string;
+  allocation_type: SavingsAllocationType;
+  amount: number;
+  allocation_date: string;
+  notes: string;
+  transfer_id: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface OtherReserveBalance {
+  user_id: string;
+  account_id: string;
+  account_name: string;
+  account_color: string;
+  reserve_name: string;
+  reserved_amount: number;
 }
 
 export interface MonthlyBudget {
@@ -304,6 +339,8 @@ export interface UserSettings {
   theme: 'light' | 'dark' | 'system';
   default_tithe_enabled: boolean;
   default_tithe_rate: number;
+  default_savings_reserve_account_id: string | null;
+  default_tithe_reserve_account_id: string | null;
   low_balance_threshold: number;
   unusual_expense_multiplier: number;
   daily_reminder_enabled: boolean;
@@ -332,6 +369,21 @@ export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   mobile_wallet: 'Carteira móvel',
   bank: 'Conta bancária',
   other: 'Outra conta',
+};
+
+export const RESERVE_PURPOSE_LABELS: Record<ReservePurpose, string> = {
+  none: 'Conta operacional normal',
+  general: 'Reserva financeira geral',
+  savings: 'Carteira de poupanças',
+  tithe: 'Carteira de dízimo',
+  emergency: 'Fundo de emergência',
+};
+
+export const TRANSFER_PURPOSE_LABELS: Record<TransferPurpose, string> = {
+  normal: 'Transferência normal',
+  savings: 'Transferência para poupanças',
+  tithe: 'Transferência para dízimo',
+  other_reserve: 'Outra reserva financeira',
 };
 
 export const SAVINGS_STATUS_LABELS: Record<SavingsGoalStatus, string> = {

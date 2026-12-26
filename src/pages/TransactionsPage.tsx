@@ -556,10 +556,13 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                                   })`
                                 : ' • Sem taxa'}
                               {tr.savings_reserve_transferred > 0
-                                ? ` • Poupança movida: ${formatMT(tr.savings_reserve_transferred)}`
+                                ? ` • Poupança: ${formatMT(tr.savings_reserve_transferred)}`
+                                : ''}
+                              {tr.other_reserve_transferred > 0
+                                ? ` • Outra reserva${tr.other_reserve_name ? ` (${tr.other_reserve_name})` : ''}: ${formatMT(tr.other_reserve_transferred)}`
                                 : ''}
                               {tr.tithe_reserve_transferred > 0
-                                ? ` • Dízimo movido: ${formatMT(tr.tithe_reserve_transferred)}`
+                                ? ` • Dízimo: ${formatMT(tr.tithe_reserve_transferred)}`
                                 : ''}
                             </p>
                           </div>

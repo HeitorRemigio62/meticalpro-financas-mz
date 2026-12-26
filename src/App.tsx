@@ -13,7 +13,7 @@ import { WalletsPage } from './pages/WalletsPage';
 import { PlanningPage } from './pages/PlanningPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { MorePage } from './pages/MorePage';
-import type { AppSection, QuickActionType, TransactionRecord } from './types/finance';
+import type { AppSection, QuickActionType, TransactionRecord, TransferPurpose } from './types/finance';
 
 const AuthenticatedApp: React.FC = () => {
   const { profile } = useAuth();
@@ -26,6 +26,9 @@ const AuthenticatedApp: React.FC = () => {
     editing?: TransactionRecord | null;
     repeatFrom?: TransactionRecord | null;
     defaultAccountId?: string;
+    defaultToAccountId?: string;
+    defaultTransferPurpose?: TransferPurpose;
+    defaultAmount?: number;
     defaultGoalId?: string;
   }>({ open: false, tab: 'expense' });
 
@@ -70,6 +73,10 @@ const AuthenticatedApp: React.FC = () => {
             tab: type ?? 'expense',
             editing: null,
             repeatFrom: null,
+            defaultAccountId: undefined,
+            defaultToAccountId: undefined,
+            defaultTransferPurpose: undefined,
+            defaultAmount: undefined,
             defaultGoalId: undefined,
           })
         }
@@ -99,6 +106,10 @@ const AuthenticatedApp: React.FC = () => {
                 tab: type ?? (repeatFrom?.type === 'income' ? 'income' : 'expense'),
                 editing: null,
                 repeatFrom: repeatFrom ?? null,
+                defaultAccountId: undefined,
+                defaultToAccountId: undefined,
+                defaultTransferPurpose: undefined,
+                defaultAmount: undefined,
                 defaultGoalId: goalId,
               })
             }
@@ -114,6 +125,10 @@ const AuthenticatedApp: React.FC = () => {
                 tab: type ?? 'expense',
                 editing: opts?.editing ?? null,
                 repeatFrom: opts?.repeatFrom ?? null,
+                defaultAccountId: undefined,
+                defaultToAccountId: undefined,
+                defaultTransferPurpose: undefined,
+                defaultAmount: undefined,
                 defaultGoalId: undefined,
               })
             }
@@ -124,11 +139,14 @@ const AuthenticatedApp: React.FC = () => {
         {activeSection === 'carteiras' && (
           <WalletsPage
             onOpenInitialBalances={() => setShowInitialBalances(true)}
-            onOpenQuickAction={(type, defaultAccountId) =>
+            onOpenQuickAction={(type, opts) =>
               setQuickModal({
                 open: true,
                 tab: type ?? 'expense',
-                defaultAccountId,
+                defaultAccountId: typeof opts === 'string' ? opts : opts?.accountId,
+                defaultToAccountId: typeof opts === 'string' ? undefined : opts?.toAccountId,
+                defaultTransferPurpose: typeof opts === 'string' ? undefined : opts?.transferPurpose,
+                defaultAmount: typeof opts === 'string' ? undefined : opts?.amount,
                 editing: null,
                 repeatFrom: null,
                 defaultGoalId: undefined,
@@ -138,7 +156,24 @@ const AuthenticatedApp: React.FC = () => {
           />
         )}
 
-        {activeSection === 'planeamento' && <PlanningPage onToast={setToast} />}
+        {activeSection === 'planeamento' && (
+          <PlanningPage
+            onToast={setToast}
+            onOpenQuickAction={(type, opts) =>
+              setQuickModal({
+                open: true,
+                tab: type ?? 'transfer',
+                defaultAccountId: opts?.fromAccountId,
+                defaultToAccountId: opts?.toAccountId,
+                defaultTransferPurpose: opts?.transferPurpose,
+                defaultAmount: opts?.amount,
+                defaultGoalId: opts?.goalId,
+                editing: null,
+                repeatFrom: null,
+              })
+            }
+          />
+        )}
 
         {activeSection === 'relatorios' && <ReportsPage onToast={setToast} />}
 
@@ -151,6 +186,9 @@ const AuthenticatedApp: React.FC = () => {
           editingTransaction={quickModal.editing}
           repeatFrom={quickModal.repeatFrom}
           defaultAccountId={quickModal.defaultAccountId}
+          defaultToAccountId={quickModal.defaultToAccountId}
+          defaultTransferPurpose={quickModal.defaultTransferPurpose}
+          defaultAmount={quickModal.defaultAmount}
           defaultGoalId={quickModal.defaultGoalId}
           onClose={() => setQuickModal((s) => ({ ...s, open: false }))}
           onSuccessToast={setToast}
