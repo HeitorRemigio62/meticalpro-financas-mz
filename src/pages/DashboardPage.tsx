@@ -467,7 +467,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
-            {savingsGoals.slice(0, 4).map((goal) => {
+            {[...savingsGoals]
+              .sort((a, b) => {
+                if (b.accumulated_amount !== a.accumulated_amount) {
+                  return b.accumulated_amount - a.accumulated_amount;
+                }
+                const rank = (s: string) => (s === 'active' ? 0 : s === 'completed' ? 1 : 2);
+                return rank(a.status) - rank(b.status);
+              })
+              .slice(0, 8)
+              .map((goal) => {
               const dist = savingsGoalAccounts.filter((d) => d.goal_id === goal.id);
               return (
                 <div
