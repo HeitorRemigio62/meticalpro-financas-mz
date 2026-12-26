@@ -1,0 +1,303 @@
+export type AccountType = 'cash' | 'mobile_wallet' | 'bank' | 'other';
+export type TransactionType = 'income' | 'expense' | 'tithe_payment';
+export type FeeMode = 'additional' | 'deducted';
+export type FeeRuleType = 'fixed' | 'percentage' | 'fixed_plus_percentage';
+
+export interface Profile {
+  id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  avatar_url: string;
+  currency: string;
+  locale: string;
+  onboarding_completed: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AccountBalance {
+  id: string;
+  user_id: string;
+  name: string;
+  account_type: AccountType;
+  initial_balance: number;
+  currency: string;
+  color: string;
+  icon: string;
+  is_active: boolean;
+  sort_order: number;
+  total_income: number;
+  total_expenses: number;
+  total_transfer_fees: number;
+  total_tithe_paid_out: number;
+  total_transfers_in: number;
+  total_transfers_out: number;
+  real_balance: number;
+  tithe_reserved: number;
+  savings_reserved: number;
+  available_balance: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TransactionCategory {
+  id: string;
+  user_id: string;
+  name: string;
+  type: 'income' | 'expense';
+  icon: string;
+  color: string;
+  is_system: boolean;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TransactionRecord {
+  id: string;
+  user_id: string;
+  account_id: string;
+  category_id: string | null;
+  type: TransactionType;
+  amount: number;
+  description: string;
+  notes: string;
+  transaction_date: string;
+  apply_tithe: boolean;
+  transfer_id: string | null;
+  is_transfer_fee: boolean;
+  recurring_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TransferRecord {
+  id: string;
+  user_id: string;
+  from_account_id: string;
+  to_account_id: string;
+  amount: number;
+  fee_amount: number;
+  fee_mode: FeeMode;
+  fee_rule_id: string | null;
+  total_debited: number;
+  net_received: number;
+  tithe_reserve_transferred: number;
+  transfer_date: string;
+  description: string;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TransferFeeRule {
+  id: string;
+  user_id: string;
+  name: string;
+  from_account_id: string | null;
+  to_account_id: string | null;
+  from_account_type: AccountType | null;
+  to_account_type: AccountType | null;
+  min_amount: number;
+  max_amount: number | null;
+  fee_type: FeeRuleType;
+  fixed_fee: number;
+  percentage_fee: number;
+  default_fee_mode: FeeMode;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TitheSummary {
+  user_id: string;
+  total_reserved: number;
+  total_paid: number;
+  total_pending: number;
+  tithe_credit: number;
+}
+
+export interface TitheReservation {
+  id: string;
+  user_id: string;
+  transaction_id: string | null;
+  account_id: string;
+  base_amount: number;
+  tithe_rate: number;
+  reserved_amount: number;
+  status: 'active' | 'reconciled' | 'cancelled';
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TithePayment {
+  id: string;
+  user_id: string;
+  account_id: string;
+  reserve_account_id: string;
+  transaction_id: string | null;
+  amount: number;
+  payment_date: string;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SavingsGoalSummary {
+  id: string;
+  user_id: string;
+  name: string;
+  target_amount: number;
+  target_date: string | null;
+  description: string;
+  icon: string;
+  color: string;
+  is_active: boolean;
+  accumulated_amount: number;
+  progress_percent: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SavingsAllocation {
+  id: string;
+  user_id: string;
+  goal_id: string;
+  account_id: string;
+  allocation_type: 'deposit' | 'withdrawal';
+  amount: number;
+  allocation_date: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface MonthlyBudget {
+  id: string;
+  user_id: string;
+  year: number;
+  month: number;
+  total_limit: number;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BudgetCategory {
+  id: string;
+  user_id: string;
+  monthly_budget_id: string;
+  category_id: string;
+  limit_amount: number;
+  alert_80_sent: boolean;
+  alert_100_sent: boolean;
+  alert_exceeded_sent: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinancialPlan {
+  id: string;
+  user_id: string;
+  year: number;
+  month: number;
+  expected_income: number;
+  planned_tithe: number;
+  planned_savings: number;
+  planned_expenses: number;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RecurringTransaction {
+  id: string;
+  user_id: string;
+  type: 'income' | 'expense';
+  account_id: string;
+  category_id: string | null;
+  amount: number;
+  description: string;
+  notes: string;
+  apply_tithe: boolean;
+  frequency: 'weekly' | 'monthly';
+  next_due_date: string;
+  last_confirmed_date: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  user_id: string;
+  type: string;
+  severity: 'info' | 'warning' | 'critical' | 'success';
+  title: string;
+  message: string;
+  is_read: boolean;
+  reference_id: string | null;
+  reference_type: string | null;
+  created_at: string;
+}
+
+export interface AuditLog {
+  id: string;
+  user_id: string;
+  entity_type: string;
+  entity_id: string | null;
+  action: 'create' | 'update' | 'delete' | 'reconcile' | 'backup' | 'restore';
+  summary: string;
+  before_data: Record<string, unknown> | null;
+  after_data: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface BackupRecord {
+  id: string;
+  user_id: string;
+  backup_type: 'auto' | 'manual';
+  status: 'completed' | 'restored' | 'failed';
+  file_name: string;
+  size_bytes: number;
+  snapshot_data: Record<string, unknown>;
+  notes: string;
+  created_at: string;
+}
+
+export interface UserSettings {
+  id: string;
+  user_id: string;
+  theme: 'light' | 'dark' | 'system';
+  default_tithe_enabled: boolean;
+  default_tithe_rate: number;
+  low_balance_threshold: number;
+  unusual_expense_multiplier: number;
+  daily_reminder_enabled: boolean;
+  daily_reminder_time: string;
+  weekly_review_enabled: boolean;
+  weekly_review_day: number;
+  monthly_summary_enabled: boolean;
+  tithe_reminder_enabled: boolean;
+  auto_backup_enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type AppSection =
+  | 'inicio'
+  | 'movimentacoes'
+  | 'carteiras'
+  | 'planeamento'
+  | 'relatorios'
+  | 'mais';
+
+export type QuickActionType = 'income' | 'expense' | 'transfer';
+
+export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
+  cash: 'Dinheiro físico',
+  mobile_wallet: 'Carteira móvel',
+  bank: 'Conta bancária',
+  other: 'Outra conta',
+};

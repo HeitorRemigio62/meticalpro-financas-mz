@@ -1,0 +1,1058 @@
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import { supabase } from '../lib/supabase';
+import { useAuth } from './AuthContext';
+import { useTheme } from './ThemeContext';
+import type {
+  AccountBalance,
+  AccountType,
+  AuditLog,
+  BackupRecord,
+  BudgetCategory,
+  FeeMode,
+  FeeRuleType,
+  FinancialPlan,
+  MonthlyBudget,
+  NotificationItem,
+  RecurringTransaction,
+  SavingsAllocation,
+  SavingsGoalSummary,
+  TithePayment,
+  TitheReservation,
+  TitheSummary,
+  TransactionCategory,
+  TransactionRecord,
+  TransferFeeRule,
+  TransferRecord,
+  UserSettings,
+} from '../types/finance';
+
+interface FinanceContextValue {
+  loading: boolean;
+  refreshing: boolean;
+  error: string | null;
+  accounts: AccountBalance[];
+  categories: TransactionCategory[];
+  transactions: TransactionRecord[];
+  transfers: TransferRecord[];
+  feeRules: TransferFeeRule[];
+  titheSummary: TitheSummary;
+  titheReservations: TitheReservation[];
+  tithePayments: TithePayment[];
+  savingsGoals: SavingsGoalSummary[];
+  savingsAllocations: SavingsAllocation[];
+  monthlyBudgets: MonthlyBudget[];
+  budgetCategories: BudgetCategory[];
+  financialPlans: FinancialPlan[];
+  recurringTransactions: RecurringTransaction[];
+  notifications: NotificationItem[];
+  auditLogs: AuditLog[];
+  backups: BackupRecord[];
+  settings: UserSettings | null;
+  refreshAll: () => Promise<void>;
+
+  // Contas
+  createAccount: (payload: {
+    name: string;
+    account_type: AccountType;
+    initial_balance: number;
+    color?: string;
+  }) => Promise<void>;
+  updateAccount: (
+    id: string,
+    payload: Partial<{ name: string; account_type: AccountType; initial_balance: number; color: string; is_active: boolean }>
+  ) => Promise<void>;
+  updateInitialBalancesBatch: (updates: Array<{ id: string; initial_balance: number }>) => Promise<void>;
+
+  // Categorias
+  createCategory: (payload: { name: string; type: 'income' | 'expense'; color?: string }) => Promise<TransactionCategory>;
+  updateCategory: (id: string, payload: { name: string; color?: string }) => Promise<void>;
+  deleteCategory: (id: string) => Promise<void>;
+
+  // Movimentações
+  createIncome: (payload: {
+    account_id: string;
+    category_id: string | null;
+    amount: number;
+    description: string;
+    transaction_date: string;
+    notes?: string;
+    apply_tithe: boolean;
+  }) => Promise<{ tithe_reserved: number; available_added: number }>;
+  updateIncome: (payload: {
+    transaction_id: string;
+    account_id: string;
+    category_id: string | null;
+    amount: number;
+    description: string;
+    transaction_date: string;
+    notes?: string;
+    apply_tithe: boolean;
+  }) => Promise<{ tithe_reconciliation_warning: boolean; tithe_credit: number }>;
+  createExpense: (payload: {
+    account_id: string;
+    category_id: string | null;
+    amount: number;
+    description: string;
+    transaction_date: string;
+    notes?: string;
+  }) => Promise<void>;
+  updateExpense: (payload: {
+    transaction_id: string;
+    account_id: string;
+    category_id: string | null;
+    amount: number;
+    description: string;
+    transaction_date: string;
+    notes?: string;
+  }) => Promise<void>;
+  deleteTransaction: (
+    transactionId: string,
+    reconcileTithe?: boolean
+  ) => Promise<{ ok: boolean; reconciliation_required?: boolean; overpaid_amount?: number; message?: string }>;
+
+  // Transferências & Regras de Taxas
+  createTransfer: (payload: {
+    from_account_id: string;
+    to_account_id: string;
+    amount: number;
+    fee_amount: number;
+    fee_mode: FeeMode;
+    fee_rule_id?: string | null;
+    tithe_reserve_transferred?: number;
+    transfer_date: string;
+    description?: string;
+    notes?: string;
+  }) => Promise<void>;
+  deleteTransfer: (transferId: string) => Promise<void>;
+  saveFeeRule: (payload: {
+    id?: string;
+    name: string;
+    from_account_id: string | null;
+    to_account_id: string | null;
+    from_account_type: AccountType | null;
+    to_account_type: AccountType | null;
+    min_amount: number;
+    max_amount: number | null;
+    fee_type: FeeRuleType;
+    fixed_fee: number;
+    percentage_fee: number;
+    default_fee_mode: FeeMode;
+    is_active: boolean;
+  }) => Promise<void>;
+  deleteFeeRule: (id: string) => Promise<void>;
+
+  // Dízimo
+  createTithePayment: (payload: {
+    account_id: string;
+    reserve_account_id?: string | null;
+    amount: number;
+    payment_date: string;
+    notes?: string;
+  }) => Promise<void>;
+  deleteTithePayment: (paymentId: string) => Promise<void>;
+
+  // Poupanças
+  createSavingsGoal: (payload: {
+    name: string;
+    target_amount: number;
+    target_date?: string | null;
+    description?: string;
+    color?: string;
+  }) => Promise<void>;
+  updateSavingsGoal: (
+    id: string,
+    payload: Partial<{ name: string; target_amount: number; target_date: string | null; description: string; color: string }>
+  ) => Promise<void>;
+  deleteSavingsGoal: (id: string) => Promise<void>;
+  recordSavingsAllocation: (payload: {
+    goal_id: string;
+    account_id: string;
+    allocation_type: 'deposit' | 'withdrawal';
+    amount: number;
+    allocation_date: string;
+    notes?: string;
+  }) => Promise<void>;
+
+  // Orçamentos & Planeamento
+  saveBudgetCategoryLimit: (payload: {
+    year: number;
+    month: number;
+    category_id: string;
+    limit_amount: number;
+  }) => Promise<void>;
+  deleteBudgetCategory: (id: string) => Promise<void>;
+  saveFinancialPlan: (payload: {
+    year: number;
+    month: number;
+    expected_income: number;
+    planned_tithe: number;
+    planned_savings: number;
+    planned_expenses: number;
+    notes?: string;
+  }) => Promise<void>;
+
+  // Recorrentes
+  createRecurring: (payload: {
+    type: 'income' | 'expense';
+    account_id: string;
+    category_id: string | null;
+    amount: number;
+    description: string;
+    notes?: string;
+    apply_tithe: boolean;
+    frequency: 'weekly' | 'monthly';
+    next_due_date: string;
+  }) => Promise<void>;
+  toggleRecurringActive: (id: string, is_active: boolean) => Promise<void>;
+  deleteRecurring: (id: string) => Promise<void>;
+  confirmRecurring: (recurringId: string, executionDate?: string) => Promise<void>;
+
+  // Notificações, Definições & Backups
+  markNotificationRead: (id: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
+  updateSettings: (patch: Partial<UserSettings>) => Promise<void>;
+  createBackup: (backupType?: 'manual' | 'auto', notes?: string) => Promise<BackupRecord>;
+  restoreBackup: (backupId: string, confirmOverwrite: boolean) => Promise<void>;
+}
+
+const FinanceContext = createContext<FinanceContextValue | undefined>(undefined);
+
+const EMPTY_TITHE: TitheSummary = {
+  user_id: '',
+  total_reserved: 0,
+  total_paid: 0,
+  total_pending: 0,
+  tithe_credit: 0,
+};
+
+function num(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user } = useAuth();
+  const { setTheme } = useTheme();
+
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [accounts, setAccounts] = useState<AccountBalance[]>([]);
+  const [categories, setCategories] = useState<TransactionCategory[]>([]);
+  const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
+  const [transfers, setTransfers] = useState<TransferRecord[]>([]);
+  const [feeRules, setFeeRules] = useState<TransferFeeRule[]>([]);
+  const [titheSummary, setTitheSummary] = useState<TitheSummary>(EMPTY_TITHE);
+  const [titheReservations, setTitheReservations] = useState<TitheReservation[]>([]);
+  const [tithePayments, setTithePayments] = useState<TithePayment[]>([]);
+  const [savingsGoals, setSavingsGoals] = useState<SavingsGoalSummary[]>([]);
+  const [savingsAllocations, setSavingsAllocations] = useState<SavingsAllocation[]>([]);
+  const [monthlyBudgets, setMonthlyBudgets] = useState<MonthlyBudget[]>([]);
+  const [budgetCategories, setBudgetCategories] = useState<BudgetCategory[]>([]);
+  const [financialPlans, setFinancialPlans] = useState<FinancialPlan[]>([]);
+  const [recurringTransactions, setRecurringTransactions] = useState<RecurringTransaction[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [backups, setBackups] = useState<BackupRecord[]>([]);
+  const [settings, setSettings] = useState<UserSettings | null>(null);
+
+  const fetchAllData = useCallback(
+    async (isInitial = false) => {
+      if (!user) {
+        setLoading(false);
+        return;
+      }
+      if (isInitial) setLoading(true);
+      else setRefreshing(true);
+      setError(null);
+
+      try {
+        const [
+          accRes,
+          catRes,
+          txRes,
+          trRes,
+          rulesRes,
+          titheSumRes,
+          titheResvRes,
+          tithePayRes,
+          goalsRes,
+          allocRes,
+          budgetsRes,
+          budgetCatsRes,
+          plansRes,
+          recRes,
+          notifRes,
+          auditRes,
+          backupsRes,
+          settingsRes,
+        ] = await Promise.all([
+          supabase.from('v_account_balances').select('*').order('sort_order').order('name'),
+          supabase.from('transaction_categories').select('*').order('type').order('name'),
+          supabase.from('transactions').select('*').order('transaction_date', { ascending: false }).order('created_at', { ascending: false }),
+          supabase.from('transfers').select('*').order('transfer_date', { ascending: false }).order('created_at', { ascending: false }),
+          supabase.from('transfer_fee_rules').select('*').order('name'),
+          supabase.from('v_tithe_summary').select('*').maybeSingle(),
+          supabase.from('tithe_reservations').select('*').order('created_at', { ascending: false }),
+          supabase.from('tithe_payments').select('*').order('payment_date', { ascending: false }).order('created_at', { ascending: false }),
+          supabase.from('v_savings_goals_summary').select('*').order('created_at'),
+          supabase.from('savings_allocations').select('*').order('allocation_date', { ascending: false }).order('created_at', { ascending: false }),
+          supabase.from('monthly_budgets').select('*').order('year', { ascending: false }).order('month', { ascending: false }),
+          supabase.from('budget_categories').select('*'),
+          supabase.from('financial_plans').select('*').order('year', { ascending: false }).order('month', { ascending: false }),
+          supabase.from('recurring_transactions').select('*').order('next_due_date'),
+          supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(100),
+          supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(150),
+          supabase.from('backup_records').select('*').order('created_at', { ascending: false }).limit(30),
+          supabase.from('user_settings').select('*').maybeSingle(),
+        ]);
+
+        if (accRes.error) throw accRes.error;
+
+        setAccounts(
+          (accRes.data ?? []).map((r) => ({
+            ...r,
+            initial_balance: num(r.initial_balance),
+            total_income: num(r.total_income),
+            total_expenses: num(r.total_expenses),
+            total_transfer_fees: num(r.total_transfer_fees),
+            total_tithe_paid_out: num(r.total_tithe_paid_out),
+            total_transfers_in: num(r.total_transfers_in),
+            total_transfers_out: num(r.total_transfers_out),
+            real_balance: num(r.real_balance),
+            tithe_reserved: num(r.tithe_reserved),
+            savings_reserved: num(r.savings_reserved),
+            available_balance: num(r.available_balance),
+          }))
+        );
+
+        setCategories((catRes.data ?? []) as TransactionCategory[]);
+        setTransactions(
+          (txRes.data ?? []).map((r) => ({ ...r, amount: num(r.amount) })) as TransactionRecord[]
+        );
+        setTransfers(
+          (trRes.data ?? []).map((r) => ({
+            ...r,
+            amount: num(r.amount),
+            fee_amount: num(r.fee_amount),
+            total_debited: num(r.total_debited),
+            net_received: num(r.net_received),
+            tithe_reserve_transferred: num(r.tithe_reserve_transferred),
+          })) as TransferRecord[]
+        );
+        setFeeRules(
+          (rulesRes.data ?? []).map((r) => ({
+            ...r,
+            min_amount: num(r.min_amount),
+            max_amount: r.max_amount !== null ? num(r.max_amount) : null,
+            fixed_fee: num(r.fixed_fee),
+            percentage_fee: num(r.percentage_fee),
+          })) as TransferFeeRule[]
+        );
+
+        if (titheSumRes.data) {
+          setTitheSummary({
+            user_id: titheSumRes.data.user_id,
+            total_reserved: num(titheSumRes.data.total_reserved),
+            total_paid: num(titheSumRes.data.total_paid),
+            total_pending: num(titheSumRes.data.total_pending),
+            tithe_credit: num(titheSumRes.data.tithe_credit),
+          });
+        } else {
+          setTitheSummary(EMPTY_TITHE);
+        }
+
+        setTitheReservations(
+          (titheResvRes.data ?? []).map((r) => ({
+            ...r,
+            base_amount: num(r.base_amount),
+            tithe_rate: num(r.tithe_rate),
+            reserved_amount: num(r.reserved_amount),
+          })) as TitheReservation[]
+        );
+        setTithePayments(
+          (tithePayRes.data ?? []).map((r) => ({
+            ...r,
+            amount: num(r.amount),
+          })) as TithePayment[]
+        );
+        setSavingsGoals(
+          (goalsRes.data ?? []).map((r) => ({
+            ...r,
+            target_amount: num(r.target_amount),
+            accumulated_amount: num(r.accumulated_amount),
+            progress_percent: num(r.progress_percent),
+          })) as SavingsGoalSummary[]
+        );
+        setSavingsAllocations(
+          (allocRes.data ?? []).map((r) => ({ ...r, amount: num(r.amount) })) as SavingsAllocation[]
+        );
+        setMonthlyBudgets(
+          (budgetsRes.data ?? []).map((r) => ({
+            ...r,
+            total_limit: num(r.total_limit),
+          })) as MonthlyBudget[]
+        );
+        setBudgetCategories(
+          (budgetCatsRes.data ?? []).map((r) => ({
+            ...r,
+            limit_amount: num(r.limit_amount),
+          })) as BudgetCategory[]
+        );
+        setFinancialPlans(
+          (plansRes.data ?? []).map((r) => ({
+            ...r,
+            expected_income: num(r.expected_income),
+            planned_tithe: num(r.planned_tithe),
+            planned_savings: num(r.planned_savings),
+            planned_expenses: num(r.planned_expenses),
+          })) as FinancialPlan[]
+        );
+        setRecurringTransactions(
+          (recRes.data ?? []).map((r) => ({ ...r, amount: num(r.amount) })) as RecurringTransaction[]
+        );
+        setNotifications((notifRes.data ?? []) as NotificationItem[]);
+        setAuditLogs((auditRes.data ?? []) as AuditLog[]);
+        setBackups((backupsRes.data ?? []) as BackupRecord[]);
+
+        if (settingsRes.data) {
+          const parsedSettings: UserSettings = {
+            ...settingsRes.data,
+            default_tithe_rate: num(settingsRes.data.default_tithe_rate),
+            low_balance_threshold: num(settingsRes.data.low_balance_threshold),
+            unusual_expense_multiplier: num(settingsRes.data.unusual_expense_multiplier),
+          };
+          setSettings(parsedSettings);
+          if (isInitial && parsedSettings.theme) {
+            setTheme(parsedSettings.theme);
+          }
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Erro ao carregar dados financeiros.');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [user, setTheme]
+  );
+
+  useEffect(() => {
+    if (user) {
+      fetchAllData(true);
+    } else {
+      setAccounts([]);
+      setTransactions([]);
+      setTransfers([]);
+      setLoading(false);
+    }
+  }, [user, fetchAllData]);
+
+  const refreshAll = useCallback(async () => {
+    await fetchAllData(false);
+  }, [fetchAllData]);
+
+  // --- CONTAS ---
+  const createAccount = async (payload: {
+    name: string;
+    account_type: AccountType;
+    initial_balance: number;
+    color?: string;
+  }) => {
+    if (!user) throw new Error('Sessão inválida.');
+    const { error: err } = await supabase.from('financial_accounts').insert({
+      user_id: user.id,
+      name: payload.name.trim(),
+      account_type: payload.account_type,
+      initial_balance: payload.initial_balance,
+      color: payload.color || '#1e3a5f',
+      icon:
+        payload.account_type === 'cash'
+          ? 'banknote'
+          : payload.account_type === 'mobile_wallet'
+          ? 'smartphone'
+          : 'landmark',
+      sort_order: accounts.length + 1,
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const updateAccount = async (
+    id: string,
+    payload: Partial<{ name: string; account_type: AccountType; initial_balance: number; color: string; is_active: boolean }>
+  ) => {
+    const { error: err } = await supabase.from('financial_accounts').update(payload).eq('id', id);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const updateInitialBalancesBatch = async (updates: Array<{ id: string; initial_balance: number }>) => {
+    await Promise.all(
+      updates.map(async (u) => {
+        const { error: err } = await supabase
+          .from('financial_accounts')
+          .update({ initial_balance: u.initial_balance })
+          .eq('id', u.id);
+        if (err) throw new Error(err.message);
+      })
+    );
+    await refreshAll();
+  };
+
+  // --- CATEGORIAS ---
+  const createCategory = async (payload: { name: string; type: 'income' | 'expense'; color?: string }) => {
+    if (!user) throw new Error('Sessão inválida.');
+    const { data, error: err } = await supabase
+      .from('transaction_categories')
+      .insert({
+        user_id: user.id,
+        name: payload.name.trim(),
+        type: payload.type,
+        color: payload.color || (payload.type === 'income' ? '#15803d' : '#1e4478'),
+      })
+      .select()
+      .single();
+    if (err) throw new Error(err.message);
+    await refreshAll();
+    return data as TransactionCategory;
+  };
+
+  const updateCategory = async (id: string, payload: { name: string; color?: string }) => {
+    const { error: err } = await supabase
+      .from('transaction_categories')
+      .update({ name: payload.name.trim(), color: payload.color })
+      .eq('id', id);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const deleteCategory = async (id: string) => {
+    const { error: err } = await supabase.from('transaction_categories').delete().eq('id', id);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  // --- MOVIMENTAÇÕES ---
+  const createIncome = async (payload: {
+    account_id: string;
+    category_id: string | null;
+    amount: number;
+    description: string;
+    transaction_date: string;
+    notes?: string;
+    apply_tithe: boolean;
+  }) => {
+    const { data, error: err } = await supabase.rpc('create_income_transaction', {
+      p_account_id: payload.account_id,
+      p_category_id: payload.category_id,
+      p_amount: payload.amount,
+      p_description: payload.description,
+      p_transaction_date: payload.transaction_date,
+      p_notes: payload.notes ?? '',
+      p_apply_tithe: payload.apply_tithe,
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+    return {
+      tithe_reserved: num(data?.tithe_reserved),
+      available_added: num(data?.available_added),
+    };
+  };
+
+  const updateIncome = async (payload: {
+    transaction_id: string;
+    account_id: string;
+    category_id: string | null;
+    amount: number;
+    description: string;
+    transaction_date: string;
+    notes?: string;
+    apply_tithe: boolean;
+  }) => {
+    const { data, error: err } = await supabase.rpc('update_income_transaction', {
+      p_transaction_id: payload.transaction_id,
+      p_account_id: payload.account_id,
+      p_category_id: payload.category_id,
+      p_amount: payload.amount,
+      p_description: payload.description,
+      p_transaction_date: payload.transaction_date,
+      p_notes: payload.notes ?? '',
+      p_apply_tithe: payload.apply_tithe,
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+    return {
+      tithe_reconciliation_warning: Boolean(data?.tithe_reconciliation_warning),
+      tithe_credit: num(data?.tithe_credit),
+    };
+  };
+
+  const createExpense = async (payload: {
+    account_id: string;
+    category_id: string | null;
+    amount: number;
+    description: string;
+    transaction_date: string;
+    notes?: string;
+  }) => {
+    const { error: err } = await supabase.rpc('create_expense_transaction', {
+      p_account_id: payload.account_id,
+      p_category_id: payload.category_id,
+      p_amount: payload.amount,
+      p_description: payload.description,
+      p_transaction_date: payload.transaction_date,
+      p_notes: payload.notes ?? '',
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const updateExpense = async (payload: {
+    transaction_id: string;
+    account_id: string;
+    category_id: string | null;
+    amount: number;
+    description: string;
+    transaction_date: string;
+    notes?: string;
+  }) => {
+    const { error: err } = await supabase.rpc('update_expense_transaction', {
+      p_transaction_id: payload.transaction_id,
+      p_account_id: payload.account_id,
+      p_category_id: payload.category_id,
+      p_amount: payload.amount,
+      p_description: payload.description,
+      p_transaction_date: payload.transaction_date,
+      p_notes: payload.notes ?? '',
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const deleteTransaction = async (transactionId: string, reconcileTithe = false) => {
+    const { data, error: err } = await supabase.rpc('delete_transaction_safe', {
+      p_transaction_id: transactionId,
+      p_reconcile_tithe: reconcileTithe,
+    });
+    if (err) throw new Error(err.message);
+    if (data?.ok) {
+      await refreshAll();
+    }
+    return data as {
+      ok: boolean;
+      reconciliation_required?: boolean;
+      overpaid_amount?: number;
+      message?: string;
+    };
+  };
+
+  // --- TRANSFERÊNCIAS & TAXAS ---
+  const createTransfer = async (payload: {
+    from_account_id: string;
+    to_account_id: string;
+    amount: number;
+    fee_amount: number;
+    fee_mode: FeeMode;
+    fee_rule_id?: string | null;
+    tithe_reserve_transferred?: number;
+    transfer_date: string;
+    description?: string;
+    notes?: string;
+  }) => {
+    const { error: err } = await supabase.rpc('create_transfer', {
+      p_from_account_id: payload.from_account_id,
+      p_to_account_id: payload.to_account_id,
+      p_amount: payload.amount,
+      p_fee_amount: payload.fee_amount,
+      p_fee_mode: payload.fee_mode,
+      p_fee_rule_id: payload.fee_rule_id ?? null,
+      p_tithe_reserve_transferred: payload.tithe_reserve_transferred ?? 0,
+      p_transfer_date: payload.transfer_date,
+      p_description: payload.description ?? '',
+      p_notes: payload.notes ?? '',
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const deleteTransfer = async (transferId: string) => {
+    const { error: err } = await supabase.rpc('delete_transfer', {
+      p_transfer_id: transferId,
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const saveFeeRule = async (payload: {
+    id?: string;
+    name: string;
+    from_account_id: string | null;
+    to_account_id: string | null;
+    from_account_type: AccountType | null;
+    to_account_type: AccountType | null;
+    min_amount: number;
+    max_amount: number | null;
+    fee_type: FeeRuleType;
+    fixed_fee: number;
+    percentage_fee: number;
+    default_fee_mode: FeeMode;
+    is_active: boolean;
+  }) => {
+    if (!user) throw new Error('Sessão inválida.');
+    const row = {
+      user_id: user.id,
+      name: payload.name.trim(),
+      from_account_id: payload.from_account_id || null,
+      to_account_id: payload.to_account_id || null,
+      from_account_type: payload.from_account_type || null,
+      to_account_type: payload.to_account_type || null,
+      min_amount: payload.min_amount,
+      max_amount: payload.max_amount,
+      fee_type: payload.fee_type,
+      fixed_fee: payload.fixed_fee,
+      percentage_fee: payload.percentage_fee,
+      default_fee_mode: payload.default_fee_mode,
+      is_active: payload.is_active,
+    };
+    const { error: err } = payload.id
+      ? await supabase.from('transfer_fee_rules').update(row).eq('id', payload.id)
+      : await supabase.from('transfer_fee_rules').insert(row);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const deleteFeeRule = async (id: string) => {
+    const { error: err } = await supabase.from('transfer_fee_rules').delete().eq('id', id);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  // --- DÍZIMO ---
+  const createTithePayment = async (payload: {
+    account_id: string;
+    reserve_account_id?: string | null;
+    amount: number;
+    payment_date: string;
+    notes?: string;
+  }) => {
+    const { error: err } = await supabase.rpc('create_tithe_payment', {
+      p_account_id: payload.account_id,
+      p_amount: payload.amount,
+      p_payment_date: payload.payment_date,
+      p_notes: payload.notes ?? '',
+      p_reserve_account_id: payload.reserve_account_id ?? null,
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const deleteTithePayment = async (paymentId: string) => {
+    const { error: err } = await supabase.rpc('delete_tithe_payment', {
+      p_payment_id: paymentId,
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  // --- POUPANÇAS ---
+  const createSavingsGoal = async (payload: {
+    name: string;
+    target_amount: number;
+    target_date?: string | null;
+    description?: string;
+    color?: string;
+  }) => {
+    if (!user) throw new Error('Sessão inválida.');
+    const { error: err } = await supabase.from('savings_goals').insert({
+      user_id: user.id,
+      name: payload.name.trim(),
+      target_amount: payload.target_amount,
+      target_date: payload.target_date || null,
+      description: payload.description ?? '',
+      color: payload.color || '#0f766e',
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const updateSavingsGoal = async (
+    id: string,
+    payload: Partial<{ name: string; target_amount: number; target_date: string | null; description: string; color: string }>
+  ) => {
+    const { error: err } = await supabase.from('savings_goals').update(payload).eq('id', id);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const deleteSavingsGoal = async (id: string) => {
+    const { error: err } = await supabase.from('savings_goals').delete().eq('id', id);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const recordSavingsAllocation = async (payload: {
+    goal_id: string;
+    account_id: string;
+    allocation_type: 'deposit' | 'withdrawal';
+    amount: number;
+    allocation_date: string;
+    notes?: string;
+  }) => {
+    const { error: err } = await supabase.rpc('record_savings_allocation', {
+      p_goal_id: payload.goal_id,
+      p_account_id: payload.account_id,
+      p_allocation_type: payload.allocation_type,
+      p_amount: payload.amount,
+      p_allocation_date: payload.allocation_date,
+      p_notes: payload.notes ?? '',
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  // --- ORÇAMENTOS ---
+  const saveBudgetCategoryLimit = async (payload: {
+    year: number;
+    month: number;
+    category_id: string;
+    limit_amount: number;
+  }) => {
+    if (!user) throw new Error('Sessão inválida.');
+    // Garantir registo monthly_budgets para o mês
+    let budget = monthlyBudgets.find((b) => b.year === payload.year && b.month === payload.month);
+    let budgetId = budget?.id;
+
+    if (!budgetId) {
+      const { data: created, error: bErr } = await supabase
+        .from('monthly_budgets')
+        .upsert(
+          { user_id: user.id, year: payload.year, month: payload.month, total_limit: 0 },
+          { onConflict: 'user_id,year,month' }
+        )
+        .select()
+        .single();
+      if (bErr) throw new Error(bErr.message);
+      budgetId = created.id;
+    }
+
+    const { error: bcErr } = await supabase.from('budget_categories').upsert(
+      {
+        user_id: user.id,
+        monthly_budget_id: budgetId,
+        category_id: payload.category_id,
+        limit_amount: payload.limit_amount,
+        alert_80_sent: false,
+        alert_100_sent: false,
+        alert_exceeded_sent: false,
+      },
+      { onConflict: 'monthly_budget_id,category_id' }
+    );
+    if (bcErr) throw new Error(bcErr.message);
+    await refreshAll();
+  };
+
+  const deleteBudgetCategory = async (id: string) => {
+    const { error: err } = await supabase.from('budget_categories').delete().eq('id', id);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  // --- PLANEAMENTO ---
+  const saveFinancialPlan = async (payload: {
+    year: number;
+    month: number;
+    expected_income: number;
+    planned_tithe: number;
+    planned_savings: number;
+    planned_expenses: number;
+    notes?: string;
+  }) => {
+    if (!user) throw new Error('Sessão inválida.');
+    const { error: err } = await supabase.from('financial_plans').upsert(
+      {
+        user_id: user.id,
+        year: payload.year,
+        month: payload.month,
+        expected_income: payload.expected_income,
+        planned_tithe: payload.planned_tithe,
+        planned_savings: payload.planned_savings,
+        planned_expenses: payload.planned_expenses,
+        notes: payload.notes ?? '',
+      },
+      { onConflict: 'user_id,year,month' }
+    );
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  // --- RECORRENTES ---
+  const createRecurring = async (payload: {
+    type: 'income' | 'expense';
+    account_id: string;
+    category_id: string | null;
+    amount: number;
+    description: string;
+    notes?: string;
+    apply_tithe: boolean;
+    frequency: 'weekly' | 'monthly';
+    next_due_date: string;
+  }) => {
+    if (!user) throw new Error('Sessão inválida.');
+    const { error: err } = await supabase.from('recurring_transactions').insert({
+      user_id: user.id,
+      type: payload.type,
+      account_id: payload.account_id,
+      category_id: payload.category_id,
+      amount: payload.amount,
+      description: payload.description.trim(),
+      notes: payload.notes ?? '',
+      apply_tithe: payload.apply_tithe,
+      frequency: payload.frequency,
+      next_due_date: payload.next_due_date,
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const toggleRecurringActive = async (id: string, is_active: boolean) => {
+    const { error: err } = await supabase
+      .from('recurring_transactions')
+      .update({ is_active })
+      .eq('id', id);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const deleteRecurring = async (id: string) => {
+    const { error: err } = await supabase.from('recurring_transactions').delete().eq('id', id);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const confirmRecurring = async (recurringId: string, executionDate?: string) => {
+    const { error: err } = await supabase.rpc('confirm_recurring_transaction', {
+      p_recurring_id: recurringId,
+      p_execution_date: executionDate ?? new Date().toISOString().slice(0, 10),
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  // --- NOTIFICAÇÕES, DEFINIÇÕES & BACKUPS ---
+  const markNotificationRead = async (id: string) => {
+    await supabase.from('notifications').update({ is_read: true }).eq('id', id);
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
+  };
+
+  const markAllNotificationsRead = async () => {
+    if (!user) return;
+    await supabase
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('user_id', user.id)
+      .eq('is_read', false);
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+  };
+
+  const updateSettings = async (patch: Partial<UserSettings>) => {
+    if (!user) throw new Error('Sessão inválida.');
+    const { error: err } = await supabase
+      .from('user_settings')
+      .update(patch)
+      .eq('user_id', user.id);
+    if (err) throw new Error(err.message);
+    if (patch.theme) setTheme(patch.theme);
+    await refreshAll();
+  };
+
+  const createBackup = async (backupType: 'manual' | 'auto' = 'manual', notes = '') => {
+    const { data, error: err } = await supabase.rpc('create_user_backup', {
+      p_backup_type: backupType,
+      p_notes: notes,
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+    return data.backup as BackupRecord;
+  };
+
+  const restoreBackup = async (backupId: string, confirmOverwrite: boolean) => {
+    const { error: err } = await supabase.rpc('restore_user_backup', {
+      p_backup_id: backupId,
+      p_confirm_overwrite: confirmOverwrite,
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  return (
+    <FinanceContext.Provider
+      value={{
+        loading,
+        refreshing,
+        error,
+        accounts,
+        categories,
+        transactions,
+        transfers,
+        feeRules,
+        titheSummary,
+        titheReservations,
+        tithePayments,
+        savingsGoals,
+        savingsAllocations,
+        monthlyBudgets,
+        budgetCategories,
+        financialPlans,
+        recurringTransactions,
+        notifications,
+        auditLogs,
+        backups,
+        settings,
+        refreshAll,
+        createAccount,
+        updateAccount,
+        updateInitialBalancesBatch,
+        createCategory,
+        updateCategory,
+        deleteCategory,
+        createIncome,
+        updateIncome,
+        createExpense,
+        updateExpense,
+        deleteTransaction,
+        createTransfer,
+        deleteTransfer,
+        saveFeeRule,
+        deleteFeeRule,
+        createTithePayment,
+        deleteTithePayment,
+        createSavingsGoal,
+        updateSavingsGoal,
+        deleteSavingsGoal,
+        recordSavingsAllocation,
+        saveBudgetCategoryLimit,
+        deleteBudgetCategory,
+        saveFinancialPlan,
+        createRecurring,
+        toggleRecurringActive,
+        deleteRecurring,
+        confirmRecurring,
+        markNotificationRead,
+        markAllNotificationsRead,
+        updateSettings,
+        createBackup,
+        restoreBackup,
+      }}
+    >
+      {children}
+    </FinanceContext.Provider>
+  );
+};
+
+export function useFinance() {
+  const ctx = useContext(FinanceContext);
+  if (!ctx) throw new Error('useFinance deve ser usado dentro de FinanceProvider');
+  return ctx;
+}

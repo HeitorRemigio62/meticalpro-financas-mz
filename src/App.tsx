@@ -1,0 +1,210 @@
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, X } from 'lucide-react';
+import { ThemeProvider } from './context/ThemeContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { FinanceProvider, useFinance } from './context/FinanceContext';
+import { AuthPage } from './components/auth/AuthPage';
+import { AppShell } from './components/layout/AppShell';
+import { QuickActionModal } from './components/quick-action/QuickActionModal';
+import { InitialBalancesModal } from './components/onboarding/InitialBalancesModal';
+import { DashboardPage } from './pages/DashboardPage';
+import { TransactionsPage } from './pages/TransactionsPage';
+import { WalletsPage } from './pages/WalletsPage';
+import { PlanningPage } from './pages/PlanningPage';
+import { ReportsPage } from './pages/ReportsPage';
+import { MorePage } from './pages/MorePage';
+import type { AppSection, QuickActionType, TransactionRecord } from './types/finance';
+
+const AuthenticatedApp: React.FC = () => {
+  const { profile } = useAuth();
+  const { loading, error, accounts, refreshAll } = useFinance();
+
+  const [activeSection, setActiveSection] = useState<AppSection>('inicio');
+  const [quickModal, setQuickModal] = useState<{
+    open: boolean;
+    tab: QuickActionType;
+    editing?: TransactionRecord | null;
+    repeatFrom?: TransactionRecord | null;
+    defaultAccountId?: string;
+  }>({ open: false, tab: 'expense' });
+
+  const [showInitialBalances, setShowInitialBalances] = useState(false);
+  const [onboardingChecked, setOnboardingChecked] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!loading && profile && accounts.length > 0 && !onboardingChecked) {
+      setOnboardingChecked(true);
+      if (!profile.onboarding_completed) {
+        setShowInitialBalances(true);
+      }
+    }
+  }, [loading, profile, accounts.length, onboardingChecked]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 4500);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center gap-3">
+        <div className="w-10 h-10 rounded-xl bg-[#0f2544] text-white flex items-center justify-center font-bold animate-pulse">
+          M
+        </div>
+        <p className="text-sm text-slate-500">A carregar os seus dados financeiros...</p>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <AppShell
+        activeSection={activeSection}
+        onNavigate={setActiveSection}
+        onOpenQuickAction={(type) =>
+          setQuickModal({ open: true, tab: type ?? 'expense', editing: null, repeatFrom: null })
+        }
+      >
+        {error && (
+          <div
+            role="alert"
+            className="mb-4 p-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 flex items-center justify-between text-sm text-red-700 dark:text-red-300"
+          >
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => refreshAll()}
+              className="px-3 py-1 rounded-lg bg-red-600 text-white text-xs font-semibold cursor-pointer"
+            >
+              Tentar novamente
+            </button>
+          </div>
+        )}
+
+        {activeSection === 'inicio' && (
+          <DashboardPage
+            onNavigate={setActiveSection}
+            onOpenQuickAction={(type, repeatFrom) =>
+              setQuickModal({
+                open: true,
+                tab: type ?? (repeatFrom?.type === 'income' ? 'income' : 'expense'),
+                editing: null,
+                repeatFrom: repeatFrom ?? null,
+              })
+            }
+            onToast={setToast}
+          />
+        )}
+
+        {activeSection === 'movimentacoes' && (
+          <TransactionsPage
+            onOpenQuickAction={(type, opts) =>
+              setQuickModal({
+                open: true,
+                tab: type ?? 'expense',
+                editing: opts?.editing ?? null,
+                repeatFrom: opts?.repeatFrom ?? null,
+              })
+            }
+            onToast={setToast}
+          />
+        )}
+
+        {activeSection === 'carteiras' && (
+          <WalletsPage
+            onOpenInitialBalances={() => setShowInitialBalances(true)}
+            onOpenQuickAction={(type, defaultAccountId) =>
+              setQuickModal({
+                open: true,
+                tab: type ?? 'expense',
+                defaultAccountId,
+                editing: null,
+                repeatFrom: null,
+              })
+            }
+            onToast={setToast}
+          />
+        )}
+
+        {activeSection === 'planeamento' && <PlanningPage onToast={setToast} />}
+
+        {activeSection === 'relatorios' && <ReportsPage onToast={setToast} />}
+
+        {activeSection === 'mais' && <MorePage onToast={setToast} />}
+      </AppShell>
+
+      {quickModal.open && (
+        <QuickActionModal
+          initialTab={quickModal.tab}
+          editingTransaction={quickModal.editing}
+          repeatFrom={quickModal.repeatFrom}
+          defaultAccountId={quickModal.defaultAccountId}
+          onClose={() => setQuickModal((s) => ({ ...s, open: false }))}
+          onSuccessToast={setToast}
+        />
+      )}
+
+      {showInitialBalances && (
+        <InitialBalancesModal
+          isFirstOnboarding={!profile?.onboarding_completed}
+          onClose={() => setShowInitialBalances(false)}
+        />
+      )}
+
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-24 lg:bottom-6 right-4 z-50 max-w-sm bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-4 py-3 rounded-xl shadow-xl flex items-center gap-2.5 text-xs font-medium"
+        >
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
+          <span className="flex-1">{toast}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="text-slate-400 hover:text-white dark:hover:text-slate-700 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+    </>
+  );
+};
+
+const RootRouter: React.FC = () => {
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
+        <div className="w-10 h-10 rounded-xl bg-[#0f2544] text-white flex items-center justify-center font-bold animate-pulse">
+          M
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthPage />;
+  }
+
+  return (
+    <FinanceProvider>
+      <AuthenticatedApp />
+    </FinanceProvider>
+  );
+};
+
+export function App() {
+  return (
+    <ThemeProvider>
+      <AuthProvider>
+        <RootRouter />
+      </AuthProvider>
+    </ThemeProvider>
+  );
+}
+
+export default App;

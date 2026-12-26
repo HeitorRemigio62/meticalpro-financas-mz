@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "solar-geode-wtpdm",
+    "production": "solar-geode-wtpdm"
+  }
+}
