@@ -163,7 +163,7 @@ export const MorePage: React.FC<MorePageProps> = ({ onToast }) => {
   return (
     <div className="space-y-6">
       {/* Navegação interna */}
-      <div className="flex flex-wrap gap-1.5 bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800 w-fit">
+      <div className="flex flex-wrap gap-1.5 bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800 w-full sm:w-fit">
         {(
           [
             { id: 'notifications', label: `Notificações${unreadCount > 0 ? ` (${unreadCount})` : ''}`, icon: Bell },

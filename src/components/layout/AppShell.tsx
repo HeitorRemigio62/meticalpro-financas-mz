@@ -82,9 +82,9 @@ export const AppShell: React.FC<AppShellProps> = ({
             id="btn-new-transaction-desktop"
             type="button"
             onClick={() => onOpenQuickAction()}
-            className="w-full py-2.5 px-4 rounded-xl bg-[#0f2544] hover:bg-[#16335c] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
+            className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-bold flex items-center justify-center gap-2 shadow-md shadow-emerald-600/25 ring-1 ring-emerald-500/30 transition cursor-pointer"
           >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
+            <Plus className="w-4.5 h-4.5 stroke-[2.75]" />
             Nova movimentação
           </button>
         </div>
@@ -193,28 +193,29 @@ export const AppShell: React.FC<AppShellProps> = ({
               id="btn-new-transaction-header"
               type="button"
               onClick={() => onOpenQuickAction()}
-              className="hidden sm:inline-flex lg:hidden items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0f2544] text-white text-xs font-semibold cursor-pointer"
+              className="hidden sm:inline-flex lg:hidden items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm shadow-emerald-600/25 transition cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-4 h-4 stroke-[2.75]" />
               Nova movimentação
             </button>
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 pb-28 lg:pb-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-3.5 sm:p-6 pb-36 sm:pb-32 lg:pb-8 max-w-7xl w-full mx-auto overflow-x-hidden">
           {children}
         </main>
       </div>
 
-      {/* Botão flutuante permanente em telemóveis: + Nova movimentação */}
+      {/* Botão flutuante permanente e bem destacado em telemóveis: + Nova movimentação */}
       <button
         id="btn-new-transaction-mobile"
         type="button"
         onClick={() => onOpenQuickAction()}
         aria-label="Nova movimentação"
-        className="lg:hidden fixed right-4 bottom-20 z-30 h-12 px-4 rounded-full bg-[#0f2544] hover:bg-[#16335c] text-white shadow-lg shadow-[#0f2544]/30 flex items-center gap-2 text-sm font-semibold active:scale-95 transition cursor-pointer"
+        style={{ bottom: 'calc(4.5rem + env(safe-area-inset-bottom))' }}
+        className="lg:hidden fixed right-4 z-30 h-13 px-5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white shadow-xl shadow-emerald-600/40 ring-2 ring-white dark:ring-slate-900 flex items-center gap-2 text-sm font-bold tracking-tight active:scale-95 transition cursor-pointer"
       >
-        <Plus className="w-5 h-5 stroke-[2.5]" />
+        <Plus className="w-5 h-5 stroke-[2.75]" />
         <span>Nova movimentação</span>
       </button>
 
@@ -232,12 +233,15 @@ export const AppShell: React.FC<AppShellProps> = ({
               id={`nav-mobile-${item.id}`}
               type="button"
               onClick={() => onNavigate(item.id)}
-              className={`flex flex-col items-center justify-center py-2 px-1 text-[10px] font-medium transition cursor-pointer ${
+              className={`relative flex flex-col items-center justify-center min-h-[54px] py-2 px-1 text-[10px] font-medium transition cursor-pointer ${
                 active
-                  ? 'text-[#0f2544] dark:text-sky-400 font-semibold'
+                  ? 'text-[#0f2544] dark:text-emerald-400 font-bold'
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
+              {active && (
+                <span className="absolute top-0 inset-x-3 h-0.5 rounded-b-full bg-[#0f2544] dark:bg-emerald-400" />
+              )}
               <Icon className="w-5 h-5 mb-0.5" />
               <span className="truncate max-w-full">{item.shortLabel}</span>
             </button>
