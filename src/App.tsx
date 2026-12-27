@@ -15,6 +15,7 @@ import { ReportsPage } from './pages/ReportsPage';
 import { MorePage } from './pages/MorePage';
 import { MonthlyExpensesPage } from './pages/MonthlyExpensesPage';
 import { Modal } from './components/ui/Modal';
+import { LiquidLoader } from './components/ui/LiquidLoader';
 import type {
   AppSection,
   PlannedMonthlyExpense,
@@ -65,14 +66,7 @@ const AuthenticatedApp: React.FC = () => {
   }, [toast]);
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-[#0f2544] text-white flex items-center justify-center font-bold animate-pulse">
-          M
-        </div>
-        <p className="text-sm text-slate-500">A carregar os seus dados financeiros...</p>
-      </div>
-    );
+    return <LiquidLoader message="A carregar os seus dados financeiros..." />;
   }
 
   return (
@@ -355,15 +349,15 @@ const AuthenticatedApp: React.FC = () => {
 
 const RootRouter: React.FC = () => {
   const { user, loading } = useAuth();
+  const [bootSplash, setBootSplash] = useState(true);
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
-        <div className="w-10 h-10 rounded-xl bg-[#0f2544] text-white flex items-center justify-center font-bold animate-pulse">
-          M
-        </div>
-      </div>
-    );
+  useEffect(() => {
+    const timer = setTimeout(() => setBootSplash(false), 1050);
+    return () => clearTimeout(timer);
+  }, []);
+
+  if (loading || bootSplash) {
+    return <LiquidLoader message="A iniciar a sua experiência financeira..." />;
   }
 
   if (!user) {

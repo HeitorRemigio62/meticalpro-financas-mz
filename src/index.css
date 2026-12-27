@@ -52,3 +52,63 @@
 .pb-safe {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
+
+/* Animação Liquid Fill da tela de carregamento */
+@keyframes liquidWaveSlide {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes liquidFillRise {
+  0% {
+    transform: translateY(88%);
+  }
+  55% {
+    transform: translateY(28%);
+  }
+  100% {
+    transform: translateY(6%);
+  }
+}
+
+@keyframes liquidFillBar {
+  0% {
+    width: 12%;
+  }
+  60% {
+    width: 78%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+
+.liquid-fill-rise {
+  animation: liquidFillRise 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite alternate;
+}
+
+.liquid-wave-front {
+  animation: liquidWaveSlide 2.6s linear infinite;
+}
+
+.liquid-wave-back {
+  animation: liquidWaveSlide 3.8s linear infinite reverse;
+}
+
+.liquid-progress-bar {
+  animation: liquidFillBar 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liquid-fill-rise,
+  .liquid-wave-front,
+  .liquid-wave-back,
+  .liquid-progress-bar {
+    animation: none;
+  }
+}
+

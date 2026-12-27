@@ -11,9 +11,83 @@
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/icon.svg" />
     <title>MeticalPro — Gestão Financeira Pessoal</title>
+    <style>
+      @keyframes preLiquidRise {
+        0% { transform: translateY(85%); }
+        100% { transform: translateY(10%); }
+      }
+      @keyframes preLiquidSlide {
+        0% { transform: translateX(0); }
+        100% { transform: translateX(-50%); }
+      }
+      .pre-liquid-splash {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: #f8fafc;
+        color: #0f2544;
+        font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        .pre-liquid-splash {
+          background: #020617;
+          color: #f8fafc;
+        }
+      }
+      .pre-liquid-orb {
+        position: relative;
+        width: 112px;
+        height: 112px;
+        border-radius: 9999px;
+        overflow: hidden;
+        border: 4px solid #ffffff;
+        box-shadow: 0 14px 32px rgba(15, 37, 68, 0.16);
+        background: #f1f5f9;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .pre-liquid-fill {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(180deg, #0f2544 0%, #059669 100%);
+        animation: preLiquidRise 1.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+      .pre-liquid-wave {
+        position: absolute;
+        top: -12px;
+        left: 0;
+        width: 200%;
+        height: 24px;
+        animation: preLiquidSlide 2.4s linear infinite;
+      }
+      .pre-liquid-letter {
+        position: relative;
+        z-index: 2;
+        font-size: 30px;
+        font-weight: 800;
+        color: #ffffff;
+        text-shadow: 0 2px 6px rgba(9, 23, 43, 0.7);
+      }
+    </style>
   </head>
   <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased selection:bg-[#0f2544]/15">
-    <div id="root"></div>
+    <div id="root">
+      <div class="pre-liquid-splash" aria-label="A carregar MeticalPro">
+        <div class="pre-liquid-orb">
+          <div class="pre-liquid-fill">
+            <svg class="pre-liquid-wave" viewBox="0 0 240 24" preserveAspectRatio="none" aria-hidden="true">
+              <path fill="#0f2544" d="M0 12 Q 30 0, 60 12 T 120 12 T 180 12 T 240 12 L 240 24 L 0 24 Z" />
+            </svg>
+          </div>
+          <span class="pre-liquid-letter">M</span>
+        </div>
+        <p style="margin-top: 20px; font-weight: 700; font-size: 18px;">MeticalPro</p>
+        <p style="margin-top: 4px; font-size: 12px; color: #64748b;">A iniciar a aplicação...</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
