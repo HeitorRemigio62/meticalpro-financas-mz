@@ -72,6 +72,7 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
   const {
     accounts,
     categories,
+    allCategories,
     savingsCategories,
     savingsGoals,
     savingsGoalAccounts,
@@ -272,18 +273,32 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
     }
   );
 
-  const filteredCategories = useMemo(
-    () =>
-      categories.filter(
-        (c) => c.type === (tab === 'income' ? 'income' : 'expense') && !c.is_system
-      ),
-    [categories, tab]
-  );
+  const filteredCategories = useMemo(() => {
+    const active = categories.filter(
+      (c) => c.type === (tab === 'income' ? 'income' : 'expense') && !c.is_system
+    );
+    const preservedId =
+      editingTransaction?.category_id ?? payingPlannedExpense?.category_id ?? null;
+    if (preservedId && !active.some((c) => c.id === preservedId)) {
+      const legacy = allCategories.find(
+        (c) => c.id === preservedId && c.type === (tab === 'income' ? 'income' : 'expense')
+      );
+      if (legacy) return [...active, legacy];
+    }
+    return active;
+  }, [categories, allCategories, tab, editingTransaction, payingPlannedExpense]);
 
   useEffect(() => {
     if (tab !== 'income' && tab !== 'expense') return;
-    if (!filteredCategories.some((c) => c.id === categoryId)) {
-      setCategoryId(filteredCategories[0]?.id ?? '');
+    if (tab === 'income') {
+      if (!filteredCategories.some((c) => c.id === categoryId)) {
+        setCategoryId(filteredCategories[0]?.id ?? '');
+      }
+      return;
+    }
+    // Em despesas: nunca pré-seleccionar categoria automaticamente; limpar se mudar de separador com categoria de entrada
+    if (categoryId && !filteredCategories.some((c) => c.id === categoryId)) {
+      setCategoryId('');
     }
   }, [tab, filteredCategories, categoryId]);
 
@@ -999,6 +1014,7 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
         }
       } else if (tab === 'expense') {
         if (!accountId) throw new Error('A selecção da conta ou carteira de origem é obrigatória.');
+        if (!categoryId) throw new Error('Seleccione uma categoria para continuar.');
         if (payingPlannedExpense) {
           if (plannedExpenseOverpay && !confirmOverpay) {
             throw new Error(
@@ -1691,7 +1707,7 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
-                        Categoria
+                        Categoria {tab === 'expense' ? '*' : ''}
                       </label>
                       <button
                         type="button"
@@ -1707,9 +1723,13 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
                       onChange={(e) => setCategoryId(e.target.value)}
                       className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0f2544]"
                     >
+                      {tab === 'expense' && (
+                        <option value="">-- Seleccione uma categoria --</option>
+                      )}
                       {filteredCategories.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name}
+                          {!c.is_active ? ' (Antiga)' : ''}
                         </option>
                       ))}
                     </select>

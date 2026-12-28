@@ -44,7 +44,9 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
 }) => {
   const {
     accounts,
+    allAccounts,
     categories,
+    allCategories,
     transactions,
     transfers,
     feeRules,
@@ -121,8 +123,8 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [savingCat, setSavingCat] = useState(false);
 
-  const accMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
-  const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+  const accMap = useMemo(() => new Map(allAccounts.map((a) => [a.id, a])), [allAccounts]);
+  const catMap = useMemo(() => new Map(allCategories.map((c) => [c.id, c])), [allCategories]);
 
   // Lista unificada (movimentações + transferências)
   const unifiedFeed = useMemo(() => {
@@ -282,6 +284,10 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     e.preventDefault();
     const amt = parseAmountInput(recAmount);
     if (!recDesc.trim() || amt <= 0 || !recAccountId) return;
+    if (recType === 'expense' && !recCategoryId) {
+      onToast('Seleccione uma categoria para continuar.');
+      return;
+    }
     setSavingRec(true);
     try {
       await createRecurring({
@@ -454,9 +460,10 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                   className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
                 >
                   <option value="all">Todas as contas</option>
-                  {accounts.map((a) => (
+                  {allAccounts.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name}
+                      {a.deleted_at ? ' (Eliminada)' : ''}
                     </option>
                   ))}
                 </select>
@@ -467,9 +474,10 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                   className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
                 >
                   <option value="all">Todas as categorias</option>
-                  {categories.map((c) => (
+                  {allCategories.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name} ({c.type === 'income' ? 'Entr.' : 'Desp.'})
+                      {c.name} ({c.type === 'income' ? 'Entr.' : 'Desp.'}
+                      {!c.is_active ? ' — Antiga' : ''})
                     </option>
                   ))}
                 </select>
@@ -533,8 +541,14 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 {unifiedFeed.map((item) => {
                   if (item.kind === 'transfer') {
                     const tr = item.transfer;
-                    const fromName = accMap.get(tr.from_account_id)?.name ?? 'Origem';
-                    const toName = accMap.get(tr.to_account_id)?.name ?? 'Destino';
+                    const fromAcc = accMap.get(tr.from_account_id);
+                    const toAcc = accMap.get(tr.to_account_id);
+                    const fromName = fromAcc
+                      ? `${fromAcc.name}${fromAcc.deleted_at ? ' (Eliminada)' : ''}`
+                      : 'Origem';
+                    const toName = toAcc
+                      ? `${toAcc.name}${toAcc.deleted_at ? ' (Eliminada)' : ''}`
+                      : 'Destino';
                     return (
                       <div
                         key={item.key}
@@ -643,7 +657,8 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                             )}
                           </div>
                           <p className="text-xs text-slate-500">
-                            {acc?.name ?? 'Conta'} • {isTithe ? 'Dízimo' : cat?.name ?? 'Geral'} •{' '}
+                            {acc ? `${acc.name}${acc.deleted_at ? ' (Eliminada)' : ''}` : 'Conta'} •{' '}
+                            {isTithe ? 'Dízimo' : cat?.name ?? 'Geral'} •{' '}
                             {formatDateMZ(tx.transaction_date)}
                             {tx.notes ? ` • ${tx.notes}` : ''}
                           </p>
@@ -721,7 +736,10 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setRecType('income')}
+                onClick={() => {
+                  setRecType('income');
+                  setRecCategoryId('');
+                }}
                 className={`py-2 rounded-xl text-xs font-semibold cursor-pointer ${
                   recType === 'income' ? 'bg-emerald-600 text-white' : 'bg-slate-100 dark:bg-slate-800'
                 }`}
@@ -730,7 +748,10 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setRecType('expense')}
+                onClick={() => {
+                  setRecType('expense');
+                  setRecCategoryId('');
+                }}
                 className={`py-2 rounded-xl text-xs font-semibold cursor-pointer ${
                   recType === 'expense' ? 'bg-red-600 text-white' : 'bg-slate-100 dark:bg-slate-800'
                 }`}
@@ -785,7 +806,9 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 onChange={(e) => setRecCategoryId(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
               >
-                <option value="">Sem categoria</option>
+                <option value="">
+                  {recType === 'expense' ? '-- Seleccione uma categoria * --' : 'Sem categoria'}
+                </option>
                 {categories
                   .filter((c) => c.type === recType && !c.is_system)
                   .map((c) => (
@@ -872,8 +895,20 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                         <button
                           type="button"
                           onClick={async () => {
-                            await confirmRecurring(rec.id);
-                            onToast(`"${rec.description}" confirmada e lançada na conta.`);
+                            try {
+                              if (rec.type === 'expense' && !rec.category_id) {
+                                onToast('Seleccione uma categoria para continuar.');
+                                return;
+                              }
+                              await confirmRecurring(rec.id);
+                              onToast(`"${rec.description}" confirmada e lançada na conta.`);
+                            } catch (err) {
+                              onToast(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Não foi possível confirmar a movimentação recorrente.'
+                              );
+                            }
                           }}
                           className="px-2.5 py-1.5 rounded-lg bg-[#0f2544] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
                         >

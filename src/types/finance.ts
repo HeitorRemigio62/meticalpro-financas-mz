@@ -46,6 +46,8 @@ export interface AccountBalance {
   savings_reserved: number;
   other_reserved: number;
   available_balance: number;
+  deleted_at?: string | null;
+  is_deleted?: boolean;
   created_at: string;
   updated_at: string;
 }

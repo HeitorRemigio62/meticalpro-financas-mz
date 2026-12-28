@@ -46,7 +46,9 @@ export const CommitmentsCalendarPanel: React.FC<CommitmentsCalendarPanelProps> =
 }) => {
   const {
     accounts,
+    allAccounts,
     categories,
+    allCategories,
     commitments,
     plannedExpenses,
     settings,
@@ -81,12 +83,16 @@ export const CommitmentsCalendarPanel: React.FC<CommitmentsCalendarPanelProps> =
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const expenseCategories = useMemo(
-    () => categories.filter((c) => c.type === 'expense'),
-    [categories]
-  );
-  const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
-  const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
+  const expenseCategories = useMemo(() => {
+    const active = categories.filter((c) => c.type === 'expense' && !c.is_system);
+    if (editing?.category_id && !active.some((c) => c.id === editing.category_id)) {
+      const legacy = allCategories.find((c) => c.id === editing.category_id);
+      if (legacy) return [...active, legacy];
+    }
+    return active;
+  }, [categories, allCategories, editing]);
+  const categoryMap = useMemo(() => new Map(allCategories.map((c) => [c.id, c])), [allCategories]);
+  const accountMap = useMemo(() => new Map(allAccounts.map((a) => [a.id, a])), [allAccounts]);
 
   const monthOccurrences = useMemo(
     () => getCommitmentsForMonth(commitments, plannedExpenses, selectedYear, selectedMonth, today),
@@ -133,7 +139,7 @@ export const CommitmentsCalendarPanel: React.FC<CommitmentsCalendarPanelProps> =
     setEditing(null);
     setName('');
     setAmountRaw('');
-    setCategoryId(expenseCategories[0]?.id ?? '');
+    setCategoryId('');
     setDueDate(today);
     setFrequency('monthly');
     setCustomDays('30');
@@ -163,6 +169,10 @@ export const CommitmentsCalendarPanel: React.FC<CommitmentsCalendarPanelProps> =
     const amount = parseAmountInput(amountRaw);
     if (!name.trim()) {
       setFeedback({ type: 'err', text: 'Indique o nome do compromisso.' });
+      return;
+    }
+    if (!categoryId) {
+      setFeedback({ type: 'err', text: 'Seleccione uma categoria para continuar.' });
       return;
     }
     if (toCents(amount) <= 0) {
@@ -697,14 +707,14 @@ export const CommitmentsCalendarPanel: React.FC<CommitmentsCalendarPanelProps> =
             ) : (
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Categoria
+                  Categoria *
                 </label>
                 <select
                   value={categoryId}
                   onChange={(e) => setCategoryId(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
                 >
-                  <option value="">Sem categoria</option>
+                  <option value="">-- Seleccione uma categoria --</option>
                   {expenseCategories.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}

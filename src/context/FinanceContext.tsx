@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 import { useTheme } from './ThemeContext';
@@ -48,7 +48,9 @@ interface FinanceContextValue {
   refreshing: boolean;
   error: string | null;
   accounts: AccountBalance[];
+  allAccounts: AccountBalance[];
   categories: TransactionCategory[];
+  allCategories: TransactionCategory[];
   savingsCategories: SavingsCategory[];
   transactions: TransactionRecord[];
   transfers: TransferRecord[];
@@ -97,6 +99,7 @@ interface FinanceContextValue {
       reserve_purpose: ReservePurpose;
     }>
   ) => Promise<void>;
+  deleteAccount: (accountId: string) => Promise<void>;
   updateInitialBalancesBatch: (updates: Array<{ id: string; initial_balance: number }>) => Promise<void>;
 
   // Categorias
@@ -405,7 +408,7 @@ interface FinanceContextValue {
   }) => Promise<void>;
   toggleRecurringActive: (id: string, is_active: boolean) => Promise<void>;
   deleteRecurring: (id: string) => Promise<void>;
-  confirmRecurring: (recurringId: string, executionDate?: string) => Promise<void>;
+  confirmRecurring: (recurringId: string, executionDate?: string, categoryId?: string | null) => Promise<void>;
 
   // Notificações, Definições & Backups
   markNotificationRead: (id: string) => Promise<void>;
@@ -438,8 +441,17 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [accounts, setAccounts] = useState<AccountBalance[]>([]);
-  const [categories, setCategories] = useState<TransactionCategory[]>([]);
+  const [allAccounts, setAllAccounts] = useState<AccountBalance[]>([]);
+  const [allCategories, setAllCategories] = useState<TransactionCategory[]>([]);
+
+  const accounts = useMemo(
+    () => allAccounts.filter((a) => !a.is_deleted && !a.deleted_at && a.is_active),
+    [allAccounts]
+  );
+  const categories = useMemo(
+    () => allCategories.filter((c) => c.is_active),
+    [allCategories]
+  );
   const [savingsCategories, setSavingsCategories] = useState<SavingsCategory[]>([]);
   const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
   const [transfers, setTransfers] = useState<TransferRecord[]>([]);
@@ -537,11 +549,13 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
         if (accRes.error) throw accRes.error;
 
-        setAccounts(
+        setAllAccounts(
           (accRes.data ?? []).map((r) => ({
             ...r,
             is_reserve_wallet: Boolean(r.is_reserve_wallet),
             reserve_purpose: r.reserve_purpose || 'none',
+            deleted_at: r.deleted_at ?? null,
+            is_deleted: Boolean(r.is_deleted || r.deleted_at),
             initial_balance: num(r.initial_balance),
             total_income: num(r.total_income),
             total_expenses: num(r.total_expenses),
@@ -557,7 +571,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
           }))
         );
 
-        setCategories((catRes.data ?? []) as TransactionCategory[]);
+        setAllCategories((catRes.data ?? []) as TransactionCategory[]);
         setSavingsCategories((savCatRes.data ?? []) as SavingsCategory[]);
         setTransactions(
           (txRes.data ?? []).map((r) => ({ ...r, amount: num(r.amount) })) as TransactionRecord[]
@@ -748,8 +762,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const clearAllState = useCallback(() => {
-    setAccounts([]);
-    setCategories([]);
+    setAllAccounts([]);
+    setAllCategories([]);
     setSavingsCategories([]);
     setTransactions([]);
     setTransfers([]);
@@ -839,6 +853,14 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }>
   ) => {
     const { error: err } = await supabase.from('financial_accounts').update(payload).eq('id', id);
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const deleteAccount = async (accountId: string) => {
+    const { error: err } = await supabase.rpc('delete_financial_account', {
+      p_account_id: accountId,
+    });
     if (err) throw new Error(err.message);
     await refreshAll();
   };
@@ -975,6 +997,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     transaction_date: string;
     notes?: string;
   }) => {
+    if (!payload.category_id) {
+      throw new Error('Seleccione uma categoria para continuar.');
+    }
     const { error: err } = await supabase.rpc('create_expense_transaction', {
       p_account_id: payload.account_id,
       p_category_id: payload.category_id,
@@ -996,6 +1021,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     transaction_date: string;
     notes?: string;
   }) => {
+    if (!payload.category_id) {
+      throw new Error('Seleccione uma categoria para continuar.');
+    }
     const { error: err } = await supabase.rpc('update_expense_transaction', {
       p_transaction_id: payload.transaction_id,
       p_account_id: payload.account_id,
@@ -1655,6 +1683,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     confirm_overpay?: boolean;
     idempotency_key?: string;
   }) => {
+    if (!payload.category_id) {
+      throw new Error('Seleccione uma categoria para continuar.');
+    }
     const { error: err } = await supabase.rpc('pay_planned_expense', {
       p_planned_expense_id: payload.planned_expense_id,
       p_account_id: payload.account_id,
@@ -1733,10 +1764,11 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     await refreshAll();
   };
 
-  const confirmRecurring = async (recurringId: string, executionDate?: string) => {
+  const confirmRecurring = async (recurringId: string, executionDate?: string, categoryId?: string | null) => {
     const { error: err } = await supabase.rpc('confirm_recurring_transaction', {
       p_recurring_id: recurringId,
       p_execution_date: executionDate ?? new Date().toISOString().slice(0, 10),
+      p_category_id: categoryId ?? null,
     });
     if (err) throw new Error(err.message);
     await refreshAll();
@@ -1795,7 +1827,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         refreshing,
         error,
         accounts,
+        allAccounts,
         categories,
+        allCategories,
         savingsCategories,
         transactions,
         transfers,
@@ -1824,6 +1858,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         refreshAll,
         createAccount,
         updateAccount,
+        deleteAccount,
         updateInitialBalancesBatch,
         createCategory,
         updateCategory,

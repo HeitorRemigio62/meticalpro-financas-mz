@@ -63,7 +63,8 @@ const CHART_COLORS = [
 export const ReportsPage: React.FC<ReportsPageProps> = ({ onToast }) => {
   const {
     accounts,
-    categories,
+    allAccounts,
+    allCategories,
     transactions,
     transfers,
     titheSummary,
@@ -90,8 +91,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onToast }) => {
       generateMonthlyDiagnostic({
         year: diagYear,
         month: diagMonth,
-        accounts,
-        categories,
+        accounts: allAccounts,
+        categories: allCategories,
         transactions,
         tithePayments,
         savingsGoals,
@@ -106,8 +107,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onToast }) => {
     [
       diagYear,
       diagMonth,
-      accounts,
-      categories,
+      allAccounts,
+      allCategories,
       transactions,
       tithePayments,
       savingsGoals,
@@ -133,8 +134,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onToast }) => {
     [preset, customStart, customEnd]
   );
 
-  const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
-  const accMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
+  const catMap = useMemo(() => new Map(allCategories.map((c) => [c.id, c])), [allCategories]);
+  const accMap = useMemo(() => new Map(allAccounts.map((a) => [a.id, a])), [allAccounts]);
 
   const filteredTx = useMemo(
     () =>
@@ -186,8 +187,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onToast }) => {
       saldoDisponivel: number;
     }> = [];
 
-    // Saldo disponível base acumulado ANTES do início do período
-    const initialSum = sumExact(accounts.map((a) => a.initial_balance));
+    // Saldo disponível base acumulado ANTES do início do período (inclui histórico de carteiras eliminadas)
+    const initialSum = sumExact(allAccounts.map((a) => a.initial_balance));
     const preIncome = sumExact(
       transactions
         .filter((t) => t.type === 'income' && t.transaction_date < period.startDate)
@@ -353,8 +354,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onToast }) => {
   const exportPayload = {
     periodLabel: period.label,
     userName: profile?.full_name || user?.email || 'Utilizador',
-    accounts,
-    categories,
+    accounts: allAccounts,
+    categories: allCategories,
     transactions: filteredTx,
     transfers: filteredTransfers,
     titheSummary,

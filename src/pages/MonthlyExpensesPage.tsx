@@ -43,7 +43,9 @@ export const MonthlyExpensesPage: React.FC<MonthlyExpensesPageProps> = ({
 }) => {
   const {
     accounts,
+    allAccounts,
     categories,
+    allCategories,
     transactions,
     plannedExpenses,
     plannedExpensePayments,
@@ -85,12 +87,16 @@ export const MonthlyExpensesPage: React.FC<MonthlyExpensesPageProps> = ({
   // Modal Histórico de Pagamentos
   const [historyItem, setHistoryItem] = useState<PlannedMonthlyExpense | null>(null);
 
-  const expenseCategories = useMemo(
-    () => categories.filter((c) => c.type === 'expense'),
-    [categories]
-  );
-  const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
-  const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
+  const expenseCategories = useMemo(() => {
+    const active = categories.filter((c) => c.type === 'expense' && !c.is_system);
+    if (editingItem?.category_id && !active.some((c) => c.id === editingItem.category_id)) {
+      const legacy = allCategories.find((c) => c.id === editingItem.category_id);
+      if (legacy) return [...active, legacy];
+    }
+    return active;
+  }, [categories, allCategories, editingItem]);
+  const categoryMap = useMemo(() => new Map(allCategories.map((c) => [c.id, c])), [allCategories]);
+  const accountMap = useMemo(() => new Map(allAccounts.map((a) => [a.id, a])), [allAccounts]);
   const txMap = useMemo(() => new Map(transactions.map((t) => [t.id, t])), [transactions]);
 
   const monthItems = useMemo(() => {
@@ -157,7 +163,7 @@ export const MonthlyExpensesPage: React.FC<MonthlyExpensesPageProps> = ({
     setEditingItem(null);
     setName('');
     setAmountRaw('');
-    setCategoryId(expenseCategories[0]?.id ?? '');
+    setCategoryId('');
     const defaultDay = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${
       today.startsWith(`${selectedYear}-${String(selectedMonth).padStart(2, '0')}`)
         ? today.slice(8, 10)
@@ -175,7 +181,7 @@ export const MonthlyExpensesPage: React.FC<MonthlyExpensesPageProps> = ({
     setEditingItem(item);
     setName(item.name);
     setAmountRaw(String(item.expected_amount));
-    setCategoryId(item.category_id ?? expenseCategories[0]?.id ?? '');
+    setCategoryId(item.category_id ?? '');
     setDueDate(item.due_date);
     setPlannedAccountId(item.planned_account_id ?? '');
     setIsRecurring(item.is_recurring);
@@ -190,6 +196,10 @@ export const MonthlyExpensesPage: React.FC<MonthlyExpensesPageProps> = ({
     const expectedAmount = parseAmountInput(amountRaw);
     if (!name.trim()) {
       setFeedback({ type: 'err', text: 'Indique o nome ou descrição da despesa.' });
+      return;
+    }
+    if (!categoryId) {
+      setFeedback({ type: 'err', text: 'Seleccione uma categoria para continuar.' });
       return;
     }
     if (toCents(expectedAmount) <= 0) {
@@ -771,14 +781,14 @@ export const MonthlyExpensesPage: React.FC<MonthlyExpensesPageProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                Categoria
+                Categoria *
               </label>
               <select
                 value={categoryId}
                 onChange={(e) => setCategoryId(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
               >
-                <option value="">Sem categoria</option>
+                <option value="">-- Seleccione uma categoria --</option>
                 {expenseCategories.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}

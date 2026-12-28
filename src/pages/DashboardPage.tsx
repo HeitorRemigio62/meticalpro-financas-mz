@@ -80,7 +80,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 }) => {
   const {
     accounts,
-    categories,
+    allAccounts,
+    allCategories,
     transactions,
     titheSummary,
     savingsGoals,
@@ -146,8 +147,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     [preset, customStart, customEnd]
   );
 
-  const accMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
-  const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+  const accMap = useMemo(() => new Map(allAccounts.map((a) => [a.id, a])), [allAccounts]);
+  const catMap = useMemo(() => new Map(allCategories.map((c) => [c.id, c])), [allCategories]);
 
   const totalReal = useMemo(() => sumExact(accounts.map((a) => a.real_balance)), [accounts]);
   const totalAvailable = useMemo(
@@ -1062,7 +1063,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           (isIncome ? 'Entrada' : isTithe ? 'Pagamento de Dízimo' : 'Despesa')}
                       </p>
                       <p className="text-xs text-slate-500 truncate">
-                        {acc?.name ?? 'Conta'} •{' '}
+                        {acc ? `${acc.name}${acc.deleted_at ? ' (Eliminada)' : ''}` : 'Conta'} •{' '}
                         {isTithe
                           ? 'Dízimo'
                           : tx.is_transfer_fee

@@ -66,7 +66,9 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({
 }) => {
   const {
     accounts,
+    allAccounts,
     categories,
+    allCategories,
     transactions,
     titheSummary,
     titheReservations,
@@ -90,8 +92,8 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({
   const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState<number>(now.getMonth() + 1);
 
-  const accMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
-  const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+  const accMap = useMemo(() => new Map(allAccounts.map((a) => [a.id, a])), [allAccounts]);
+  const catMap = useMemo(() => new Map(allCategories.map((c) => [c.id, c])), [allCategories]);
 
   // ====== 1. DÍZIMO ======
   const [tithePayAccount, setTithePayAccount] = useState(() => {

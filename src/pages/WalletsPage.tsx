@@ -13,6 +13,8 @@ import {
   HeartHandshake,
   ShieldCheck,
   PiggyBank,
+  Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { formatDateMZ, formatMT, parseAmountInput, sumExact } from '../lib/money';
@@ -66,15 +68,17 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
 }) => {
   const {
     accounts,
+    allAccounts,
+    allCategories,
     transactions,
     transfers,
-    categories,
     savingsGoals,
     savingsGoalAccounts,
     otherReserveBalances,
     settings,
     createAccount,
     updateAccount,
+    deleteAccount,
     updateSettings,
   } = useFinance();
 
@@ -82,6 +86,9 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
   const [detailHistoryTab, setDetailHistoryTab] = useState<'all' | 'transfers' | 'fees'>('all');
   const [showModal, setShowModal] = useState(false);
   const [editingAccount, setEditingAccount] = useState<AccountBalance | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AccountBalance | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Campos formulário criar/editar conta
   const [name, setName] = useState('');
@@ -126,8 +133,14 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
     return groups.filter((g) => g.items.length > 0);
   }, [accounts]);
 
-  const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
-  const accMap = useMemo(() => new Map(accounts.map((a) => [a.id, a.name])), [accounts]);
+  const catMap = useMemo(() => new Map(allCategories.map((c) => [c.id, c.name])), [allCategories]);
+  const accMap = useMemo(
+    () =>
+      new Map(
+        allAccounts.map((a) => [a.id, a.deleted_at ? `${a.name} (Eliminada)` : a.name])
+      ),
+    [allAccounts]
+  );
   const goalMap = useMemo(() => new Map(savingsGoals.map((g) => [g.id, g.name])), [savingsGoals]);
 
   // Alocações detalhadas por objectivo e outra reserva na conta seleccionada
@@ -440,6 +453,7 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
                         </span>
                       </div>
                     </div>
+                  <div className="flex items-center gap-0.5 shrink-0">
                     <button
                       type="button"
                       onClick={(e) => {
@@ -451,6 +465,20 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
                     >
                       <Edit3 className="w-4 h-4" />
                     </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeleteError(null);
+                        setDeleteTarget(acc);
+                      }}
+                      title="Eliminar carteira"
+                      aria-label={`Eliminar ${acc.name}`}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                   </div>
 
                   {(isDefaultReserve || isDefaultTithe || acc.is_reserve_wallet) && (
@@ -563,6 +591,17 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
                 className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold cursor-pointer"
               >
                 + Despesa
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteError(null);
+                  setDeleteTarget(selectedAccount);
+                }}
+                className="px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Eliminar
               </button>
               <button
                 type="button"
@@ -921,6 +960,186 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Eliminação Lógica de Carteira (Protecção de Saldo, Dízimo e Poupanças) */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+            {(() => {
+              const hasPositiveBalance = deleteTarget.real_balance > 0;
+              const hasNegativeBalance = deleteTarget.real_balance < 0;
+              const hasTithe = deleteTarget.tithe_reserved > 0;
+              const hasSavings = deleteTarget.savings_reserved > 0;
+              const hasOther = deleteTarget.other_reserved > 0;
+              const hasAnyReserves = hasTithe || hasSavings || hasOther;
+              const canDelete = !hasPositiveBalance && !hasNegativeBalance && !hasAnyReserves;
+
+              return (
+                <>
+                  <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                          canDelete
+                            ? 'bg-red-50 text-red-600 dark:bg-red-950/40'
+                            : 'bg-amber-50 text-amber-600 dark:bg-amber-950/40'
+                        }`}
+                      >
+                        {canDelete ? (
+                          <Trash2 className="w-4 h-4" />
+                        ) : (
+                          <AlertTriangle className="w-4 h-4" />
+                        )}
+                      </div>
+                      <h3 className="font-bold text-slate-900 dark:text-white text-sm">
+                        Eliminar carteira — {deleteTarget.name}
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteTarget(null);
+                        setDeleteError(null);
+                      }}
+                      className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="p-5 space-y-4 text-sm">
+                    {hasPositiveBalance ? (
+                      <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 space-y-2">
+                        <p className="font-semibold">
+                          Não é possível eliminar esta carteira porque ainda possui dinheiro. Transfira ou utilize o saldo antes de eliminar.
+                        </p>
+                        <p className="text-xs">
+                          Saldo actual em <span className="font-bold">{deleteTarget.name}</span>:{' '}
+                          <span className="font-bold tabular-nums">{formatMT(deleteTarget.real_balance)}</span>.
+                        </p>
+                      </div>
+                    ) : hasNegativeBalance ? (
+                      <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-900 dark:text-red-200 space-y-1.5">
+                        <p className="font-semibold">
+                          Não é possível eliminar esta carteira porque possui saldo negativo ({formatMT(deleteTarget.real_balance)}).
+                        </p>
+                        <p className="text-xs">
+                          Transfira fundos para reconciliar o saldo de {deleteTarget.name} para 0,00 MT antes de eliminar.
+                        </p>
+                      </div>
+                    ) : hasAnyReserves ? (
+                      <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 space-y-2">
+                        <p className="font-semibold">
+                          Embora o saldo aparente seja 0,00 MT, esta carteira ainda possui reservas ou obrigações financeiras pendentes:
+                        </p>
+                        <ul className="text-xs space-y-1 list-disc list-inside">
+                          {hasTithe && (
+                            <li>Dízimo não entregue associado: {formatMT(deleteTarget.tithe_reserved)}</li>
+                          )}
+                          {hasSavings && (
+                            <li>Poupanças reservadas: {formatMT(deleteTarget.savings_reserved)}</li>
+                          )}
+                          {hasOther && (
+                            <li>Outras reservas financeiras: {formatMT(deleteTarget.other_reserved)}</li>
+                          )}
+                        </ul>
+                        <p className="text-xs">
+                          Transfira ou reatribua essas reservas antes de eliminar a carteira.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <p className="text-slate-700 dark:text-slate-300">
+                          Tem a certeza de que pretende eliminar a carteira{' '}
+                          <span className="font-bold text-slate-900 dark:text-white">
+                            {deleteTarget.name}
+                          </span>
+                          ?
+                        </p>
+                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400 space-y-1">
+                          <p>• Saldo actual confirmado: <strong className="text-slate-900 dark:text-white">{formatMT(0)}</strong></p>
+                          <p>• Reservas e obrigações pendentes: <strong className="text-slate-900 dark:text-white">{formatMT(0)}</strong></p>
+                          <p>• Todo o histórico de movimentações, transferências e relatórios antigos será preservado integralmente.</p>
+                          <p>• A carteira deixará de aparecer para novas movimentações.</p>
+                        </div>
+                      </div>
+                    )}
+
+                    {deleteError && (
+                      <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs">
+                        {deleteError}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteTarget(null);
+                          setDeleteError(null);
+                        }}
+                        className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        {canDelete ? 'Cancelar' : 'Fechar'}
+                      </button>
+
+                      {!canDelete && hasPositiveBalance && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const accId = deleteTarget.id;
+                            const amt = deleteTarget.real_balance;
+                            setDeleteTarget(null);
+                            onOpenQuickAction('transfer', {
+                              accountId: accId,
+                              amount: amt,
+                            });
+                          }}
+                          className="px-4 py-2 rounded-xl bg-[#0f2544] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <ArrowLeftRight className="w-3.5 h-3.5" />
+                          Transferir saldo
+                        </button>
+                      )}
+
+                      {canDelete && (
+                        <button
+                          id="wallet-delete-confirm"
+                          type="button"
+                          disabled={deleting}
+                          onClick={async () => {
+                            setDeleting(true);
+                            setDeleteError(null);
+                            try {
+                              const removedName = deleteTarget.name;
+                              const removedId = deleteTarget.id;
+                              await deleteAccount(removedId);
+                              if (selectedAccountId === removedId) {
+                                setSelectedAccountId(null);
+                              }
+                              setDeleteTarget(null);
+                              onToast(`Carteira "${removedName}" eliminada. O histórico financeiro foi preservado.`);
+                            } catch (err) {
+                              setDeleteError(
+                                err instanceof Error ? err.message : 'Não foi possível eliminar a carteira.'
+                              );
+                            } finally {
+                              setDeleting(false);
+                            }
+                          }}
+                          className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                        >
+                          {deleting ? 'A eliminar...' : `Confirmar eliminação`}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}
