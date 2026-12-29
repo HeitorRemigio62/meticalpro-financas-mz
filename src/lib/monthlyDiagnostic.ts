@@ -148,6 +148,16 @@ export function generateMonthlyDiagnostic(params: {
         .map((a) => (a.allocation_type === 'deposit' ? a.amount : -a.amount))
     )
   );
+  const upToLoanOut = sumExact(
+    transactions
+      .filter((t) => t.type === 'loan_disbursement' && t.transaction_date <= monthEndDate)
+      .map((t) => t.amount)
+  );
+  const upToLoanIn = sumExact(
+    transactions
+      .filter((t) => t.type === 'loan_repayment' && t.transaction_date <= monthEndDate)
+      .map((t) => t.amount)
+  );
   const upToTitheRes = sumExact(
     transactions
       .filter((t) => t.type === 'income' && t.apply_tithe && t.transaction_date <= monthEndDate)
@@ -155,8 +165,8 @@ export function generateMonthlyDiagnostic(params: {
   );
   const upToTithePending = Math.max(0, subtractExact(upToTitheRes, upToTitheOut));
   const endOfMonthReal = subtractExact(
-    sumExact([initialSum, upToInc]),
-    sumExact([upToExp, upToTitheOut])
+    sumExact([initialSum, upToInc, upToLoanIn]),
+    sumExact([upToExp, upToTitheOut, upToLoanOut])
   );
   const endOfMonthAvailable = subtractExact(
     endOfMonthReal,

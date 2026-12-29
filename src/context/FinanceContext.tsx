@@ -18,6 +18,8 @@ import type {
   FinancialPlan,
   IncomeDistribution,
   IncomeDistributionTemplate,
+  LoanRepayment,
+  LoanSummary,
   MonthlyBudget,
   NotificationItem,
   OtherReserveAllocation,
@@ -63,6 +65,8 @@ interface FinanceContextValue {
   savingsAllocations: SavingsAllocation[];
   otherReserveBalances: OtherReserveBalance[];
   otherReserveAllocations: OtherReserveAllocation[];
+  loans: LoanSummary[];
+  loanRepayments: LoanRepayment[];
   distributionTemplates: IncomeDistributionTemplate[];
   incomeDistributions: IncomeDistribution[];
   commitments: FinancialCommitment[];
@@ -410,6 +414,48 @@ interface FinanceContextValue {
   deleteRecurring: (id: string) => Promise<void>;
   confirmRecurring: (recurringId: string, executionDate?: string, categoryId?: string | null) => Promise<void>;
 
+  // Empréstimos (Valores a receber)
+  createLoan: (payload: {
+    account_id: string;
+    borrower_name: string;
+    borrower_contact?: string;
+    principal_amount: number;
+    loan_date: string;
+    expected_return_date: string;
+    description?: string;
+    notes?: string;
+    reminder_enabled?: boolean;
+    reminder_days_before?: number;
+    reminder_on_due_date?: boolean;
+    reminder_when_overdue?: boolean;
+    idempotency_key?: string;
+  }) => Promise<void>;
+  updateLoanDetails: (
+    loanId: string,
+    payload: {
+      borrower_name: string;
+      borrower_contact?: string;
+      expected_return_date: string;
+      description?: string;
+      notes?: string;
+      reminder_enabled: boolean;
+      reminder_days_before: number;
+      reminder_on_due_date: boolean;
+      reminder_when_overdue: boolean;
+      is_closed?: boolean;
+    }
+  ) => Promise<void>;
+  recordLoanRepayment: (payload: {
+    loan_id: string;
+    account_id: string;
+    amount: number;
+    repayment_date: string;
+    notes?: string;
+    confirm_overpay?: boolean;
+    idempotency_key?: string;
+  }) => Promise<void>;
+  syncLoanNotifications: () => Promise<void>;
+
   // Notificações, Definições & Backups
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
@@ -464,6 +510,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [savingsAllocations, setSavingsAllocations] = useState<SavingsAllocation[]>([]);
   const [otherReserveBalances, setOtherReserveBalances] = useState<OtherReserveBalance[]>([]);
   const [otherReserveAllocations, setOtherReserveAllocations] = useState<OtherReserveAllocation[]>([]);
+  const [loans, setLoans] = useState<LoanSummary[]>([]);
+  const [loanRepayments, setLoanRepayments] = useState<LoanRepayment[]>([]);
   const [distributionTemplates, setDistributionTemplates] = useState<IncomeDistributionTemplate[]>([]);
   const [incomeDistributions, setIncomeDistributions] = useState<IncomeDistribution[]>([]);
   const [commitments, setCommitments] = useState<FinancialCommitment[]>([]);
@@ -489,6 +537,12 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setError(null);
 
       try {
+        try {
+          await supabase.rpc('sync_loan_notifications');
+        } catch {
+          // Sincronização silenciosa de lembretes
+        }
+
         const [
           accRes,
           catRes,
@@ -504,6 +558,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
           allocRes,
           otherBalRes,
           otherAllocRes,
+          loansRes,
+          loanRepRes,
           distTplRes,
           incDistRes,
           commitmentsRes,
@@ -532,6 +588,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
           supabase.from('savings_allocations').select('*').order('allocation_date', { ascending: false }).order('created_at', { ascending: false }),
           supabase.from('v_other_reserve_balances').select('*'),
           supabase.from('other_reserve_allocations').select('*').order('allocation_date', { ascending: false }).order('created_at', { ascending: false }),
+          supabase.from('v_loans_summary').select('*').order('expected_return_date', { ascending: true }).order('created_at', { ascending: false }),
+          supabase.from('loan_repayments').select('*').order('repayment_date', { ascending: false }).order('created_at', { ascending: false }),
           supabase.from('income_distribution_templates').select('*').order('name'),
           supabase.from('income_distributions').select('*').order('created_at', { ascending: false }),
           supabase.from('financial_commitments').select('*').order('due_date'),
@@ -563,12 +621,32 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
             total_tithe_paid_out: num(r.total_tithe_paid_out),
             total_transfers_in: num(r.total_transfers_in),
             total_transfers_out: num(r.total_transfers_out),
+            total_loan_disbursements: num(r.total_loan_disbursements),
+            total_loan_repayments: num(r.total_loan_repayments),
             real_balance: num(r.real_balance),
             tithe_reserved: num(r.tithe_reserved),
             savings_reserved: num(r.savings_reserved),
             other_reserved: num(r.other_reserved),
             available_balance: num(r.available_balance),
           }))
+        );
+
+        setLoans(
+          (loansRes.data ?? []).map((r) => ({
+            ...r,
+            principal_amount: num(r.principal_amount),
+            returned_amount: num(r.returned_amount),
+            remaining_amount: num(r.remaining_amount),
+            progress_percent: num(r.progress_percent),
+            repayment_count: Number(r.repayment_count ?? 0),
+            reminder_days_before: Number(r.reminder_days_before ?? 3),
+          })) as LoanSummary[]
+        );
+        setLoanRepayments(
+          (loanRepRes.data ?? []).map((r) => ({
+            ...r,
+            amount: num(r.amount),
+          })) as LoanRepayment[]
         );
 
         setAllCategories((catRes.data ?? []) as TransactionCategory[]);
@@ -776,6 +854,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setSavingsAllocations([]);
     setOtherReserveBalances([]);
     setOtherReserveAllocations([]);
+    setLoans([]);
+    setLoanRepayments([]);
     setDistributionTemplates([]);
     setIncomeDistributions([]);
     setCommitments([]);
@@ -1774,6 +1854,101 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     await refreshAll();
   };
 
+  // --- EMPRÉSTIMOS (VALORES A RECEBER) ---
+  const createLoan = async (payload: {
+    account_id: string;
+    borrower_name: string;
+    borrower_contact?: string;
+    principal_amount: number;
+    loan_date: string;
+    expected_return_date: string;
+    description?: string;
+    notes?: string;
+    reminder_enabled?: boolean;
+    reminder_days_before?: number;
+    reminder_on_due_date?: boolean;
+    reminder_when_overdue?: boolean;
+    idempotency_key?: string;
+  }) => {
+    const { error: err } = await supabase.rpc('create_loan', {
+      p_account_id: payload.account_id,
+      p_borrower_name: payload.borrower_name,
+      p_borrower_contact: payload.borrower_contact ?? '',
+      p_principal_amount: payload.principal_amount,
+      p_loan_date: payload.loan_date,
+      p_expected_return_date: payload.expected_return_date,
+      p_description: payload.description ?? '',
+      p_notes: payload.notes ?? '',
+      p_reminder_enabled: payload.reminder_enabled ?? true,
+      p_reminder_days_before: payload.reminder_days_before ?? 3,
+      p_reminder_on_due_date: payload.reminder_on_due_date ?? true,
+      p_reminder_when_overdue: payload.reminder_when_overdue ?? true,
+      p_idempotency_key: payload.idempotency_key ?? null,
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const updateLoanDetails = async (
+    loanId: string,
+    payload: {
+      borrower_name: string;
+      borrower_contact?: string;
+      expected_return_date: string;
+      description?: string;
+      notes?: string;
+      reminder_enabled: boolean;
+      reminder_days_before: number;
+      reminder_on_due_date: boolean;
+      reminder_when_overdue: boolean;
+      is_closed?: boolean;
+    }
+  ) => {
+    const { error: err } = await supabase.rpc('update_loan_details', {
+      p_loan_id: loanId,
+      p_borrower_name: payload.borrower_name,
+      p_borrower_contact: payload.borrower_contact ?? '',
+      p_expected_return_date: payload.expected_return_date,
+      p_description: payload.description ?? '',
+      p_notes: payload.notes ?? '',
+      p_reminder_enabled: payload.reminder_enabled,
+      p_reminder_days_before: payload.reminder_days_before,
+      p_reminder_on_due_date: payload.reminder_on_due_date,
+      p_reminder_when_overdue: payload.reminder_when_overdue,
+      p_is_closed: payload.is_closed ?? false,
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const recordLoanRepayment = async (payload: {
+    loan_id: string;
+    account_id: string;
+    amount: number;
+    repayment_date: string;
+    notes?: string;
+    confirm_overpay?: boolean;
+    idempotency_key?: string;
+  }) => {
+    const { error: err } = await supabase.rpc('record_loan_repayment', {
+      p_loan_id: payload.loan_id,
+      p_account_id: payload.account_id,
+      p_amount: payload.amount,
+      p_repayment_date: payload.repayment_date,
+      p_notes: payload.notes ?? '',
+      p_confirm_overpay: payload.confirm_overpay ?? false,
+      p_idempotency_key: payload.idempotency_key ?? null,
+    });
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
+  const syncLoanNotifications = async () => {
+    const { error: err } = await supabase.rpc('sync_loan_notifications');
+    if (err) throw new Error(err.message);
+    await refreshAll();
+  };
+
   // --- NOTIFICAÇÕES, DEFINIÇÕES & BACKUPS ---
   const markNotificationRead = async (id: string) => {
     await supabase.from('notifications').update({ is_read: true }).eq('id', id);
@@ -1842,6 +2017,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         savingsAllocations,
         otherReserveBalances,
         otherReserveAllocations,
+        loans,
+        loanRepayments,
         distributionTemplates,
         incomeDistributions,
         commitments,
@@ -1904,6 +2081,10 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         toggleRecurringActive,
         deleteRecurring,
         confirmRecurring,
+        createLoan,
+        updateLoanDetails,
+        recordLoanRepayment,
+        syncLoanNotifications,
         markNotificationRead,
         markAllNotificationsRead,
         updateSettings,

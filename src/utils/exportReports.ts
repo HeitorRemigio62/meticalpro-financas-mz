@@ -31,12 +31,15 @@ interface ReportExportInput {
 function txCategoryLabel(tx: TransactionRecord, catMap: Map<string, string>): string {
   if (tx.is_transfer_fee) return 'Despesas financeiras — Taxas de transferência';
   if (tx.type === 'tithe_payment') return 'Dízimo';
+  if (tx.type === 'loan_disbursement' || tx.type === 'loan_repayment') return 'Empréstimos';
   return tx.category_id ? catMap.get(tx.category_id) || '—' : '—';
 }
 
 function txTypeLabel(tx: TransactionRecord): string {
   if (tx.type === 'income') return 'Entrada';
   if (tx.type === 'tithe_payment') return 'Pagamento de Dízimo';
+  if (tx.type === 'loan_disbursement') return 'Empréstimo concedido';
+  if (tx.type === 'loan_repayment') return 'Devolução de empréstimo';
   if (tx.is_transfer_fee) return 'Taxa de Transferência';
   return 'Despesa';
 }
@@ -117,7 +120,10 @@ export function exportReportToPDF(data: ReportExportInput) {
       t.description || '—',
       txCategoryLabel(t, catMap),
       accMap.get(t.account_id) || '—',
-      formatMT(t.type === 'income' ? t.amount : -t.amount, { showSign: true }),
+      formatMT(
+        t.type === 'income' || t.type === 'loan_repayment' ? t.amount : -t.amount,
+        { showSign: true }
+      ),
     ]),
     theme: 'striped',
     headStyles: { fillColor: [15, 37, 68], textColor: 255 },
@@ -165,7 +171,7 @@ export function exportReportToXLSX(data: ReportExportInput) {
     Descrição: t.description,
     Categoria: txCategoryLabel(t, catMap),
     Conta: accMap.get(t.account_id) || '',
-    'Valor (MT)': t.type === 'income' ? t.amount : -t.amount,
+    'Valor (MT)': t.type === 'income' || t.type === 'loan_repayment' ? t.amount : -t.amount,
     'Dízimo Aplicado': t.apply_tithe ? 'Sim' : 'Não',
     Observações: t.notes || '',
   }));
@@ -213,7 +219,7 @@ export function exportReportToCSV(data: ReportExportInput) {
         t.description,
         txCategoryLabel(t, catMap),
         accMap.get(t.account_id) || '',
-        (t.type === 'income' ? t.amount : -t.amount).toFixed(2),
+        (t.type === 'income' || t.type === 'loan_repayment' ? t.amount : -t.amount).toFixed(2),
         t.apply_tithe ? 'Sim' : 'Não',
         t.notes || '',
       ]

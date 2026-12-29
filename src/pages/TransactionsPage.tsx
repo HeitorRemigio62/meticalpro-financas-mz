@@ -16,6 +16,7 @@ import {
   Percent,
   Tags,
   X,
+  HandCoins,
 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { formatDateMZ, formatMT, parseAmountInput, todayISO } from '../lib/money';
@@ -36,7 +37,14 @@ interface TransactionsPageProps {
 }
 
 type SubTab = 'history' | 'recurring' | 'fee_rules' | 'categories';
-type TypeFilter = 'all' | 'income' | 'expense' | 'transfer' | 'tithe_payment';
+type TypeFilter =
+  | 'all'
+  | 'income'
+  | 'expense'
+  | 'transfer'
+  | 'tithe_payment'
+  | 'loan_disbursement'
+  | 'loan_repayment';
 
 export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   onOpenQuickAction,
@@ -437,6 +445,8 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 <option value="expense">Despesas e taxas</option>
                 <option value="transfer">Transferências</option>
                 <option value="tithe_payment">Pagamentos de dízimo</option>
+                <option value="loan_disbursement">Empréstimos concedidos</option>
+                <option value="loan_repayment">Devoluções de empréstimo</option>
               </select>
               <button
                 type="button"
@@ -616,6 +626,10 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                   const cat = tx.category_id ? catMap.get(tx.category_id) : null;
                   const isIncome = tx.type === 'income';
                   const isTithe = tx.type === 'tithe_payment';
+                  const isLoanOut = tx.type === 'loan_disbursement';
+                  const isLoanIn = tx.type === 'loan_repayment';
+                  const isLoanTx = isLoanOut || isLoanIn;
+                  const isPositive = isIncome || isLoanIn;
 
                   return (
                     <div
@@ -629,6 +643,10 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                               ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600'
                               : isTithe
                               ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-600'
+                              : isLoanIn
+                              ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-600'
+                              : isLoanOut
+                              ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600'
                               : 'bg-red-50 dark:bg-red-950/50 text-red-600'
                           }`}
                         >
@@ -636,6 +654,8 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                             <ArrowDownLeft className="w-4 h-4" />
                           ) : isTithe ? (
                             <HeartHandshake className="w-4 h-4" />
+                          ) : isLoanTx ? (
+                            <HandCoins className="w-4 h-4" />
                           ) : (
                             <ArrowUpRight className="w-4 h-4" />
                           )}
@@ -643,7 +663,16 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                              {tx.description || (isIncome ? 'Entrada' : isTithe ? 'Pagamento de Dízimo' : 'Despesa')}
+                              {tx.description ||
+                                (isIncome
+                                  ? 'Entrada'
+                                  : isTithe
+                                  ? 'Pagamento de Dízimo'
+                                  : isLoanOut
+                                  ? 'Empréstimo concedido'
+                                  : isLoanIn
+                                  ? 'Devolução de empréstimo'
+                                  : 'Despesa')}
                             </p>
                             {isIncome && tx.apply_tithe && (
                               <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">
@@ -655,11 +684,27 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                                 Taxa financeira
                               </span>
                             )}
+                            {isLoanOut && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300">
+                                Empréstimo concedido
+                              </span>
+                            )}
+                            {isLoanIn && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300">
+                                Devolução de empréstimo
+                              </span>
+                            )}
                           </div>
                           <p className="text-xs text-slate-500">
                             {acc ? `${acc.name}${acc.deleted_at ? ' (Eliminada)' : ''}` : 'Conta'} •{' '}
-                            {isTithe ? 'Dízimo' : cat?.name ?? 'Geral'} •{' '}
-                            {formatDateMZ(tx.transaction_date)}
+                            {isTithe
+                              ? 'Dízimo'
+                              : isLoanOut
+                              ? 'Empréstimo concedido'
+                              : isLoanIn
+                              ? 'Devolução de empréstimo'
+                              : cat?.name ?? 'Geral'}{' '}
+                            • {formatDateMZ(tx.transaction_date)}
                             {tx.notes ? ` • ${tx.notes}` : ''}
                           </p>
                         </div>
@@ -668,17 +713,19 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                       <div className="flex items-center justify-between sm:justify-end gap-2">
                         <span
                           className={`text-sm font-bold tabular-nums mr-2 ${
-                            isIncome
+                            isPositive
                               ? 'text-emerald-700 dark:text-emerald-400'
                               : isTithe
                               ? 'text-amber-700 dark:text-amber-400'
+                              : isLoanOut
+                              ? 'text-indigo-700 dark:text-indigo-400'
                               : 'text-red-600 dark:text-red-400'
                           }`}
                         >
-                          {formatMT(isIncome ? tx.amount : -tx.amount, { showSign: true })}
+                          {formatMT(isPositive ? tx.amount : -tx.amount, { showSign: true })}
                         </span>
 
-                        {!tx.is_transfer_fee && !isTithe && (
+                        {!tx.is_transfer_fee && !isTithe && !isLoanTx && (
                           <>
                             <button
                               type="button"
@@ -699,7 +746,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                           </>
                         )}
 
-                        {!tx.is_transfer_fee && (
+                        {!tx.is_transfer_fee && !isLoanTx && (
                           <button
                             type="button"
                             onClick={() => setDeleteTarget({ kind: 'transaction', tx })}

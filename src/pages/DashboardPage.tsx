@@ -16,6 +16,7 @@ import {
   Plus,
   Gauge,
   Bell,
+  HandCoins,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -90,6 +91,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     plannedExpenses,
     plannedExpensePayments,
     commitments,
+    loans,
     settings,
     updateSettings,
     confirmRecurring,
@@ -993,6 +995,39 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </section>
       </div>
 
+      {/* Resumo rápido de Empréstimos a Receber */}
+      {loans.some((l) => l.remaining_amount > 0) && (
+        <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+              <HandCoins className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+                Empréstimos por receber:{' '}
+                <span className="text-[#0f2544] dark:text-sky-300 tabular-nums">
+                  {formatMT(sumExact(loans.map((l) => l.remaining_amount)))}
+                </span>
+              </h3>
+              <p className="text-xs text-slate-500">
+                {loans.filter((l) => l.remaining_amount > 0).length} empréstimo(s) pendente(s)
+                {loans.filter((l) => l.status === 'overdue').length > 0
+                  ? ` • ${loans.filter((l) => l.status === 'overdue').length} em atraso`
+                  : ''}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('emprestimos')}
+            className="px-3.5 py-2 rounded-xl bg-[#0f2544] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+          >
+            Gerir empréstimos
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </section>
+      )}
+
       {/* Últimas movimentações */}
       <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
         <div className="flex items-center justify-between mb-4">
@@ -1036,6 +1071,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               const cat = tx.category_id ? catMap.get(tx.category_id) : null;
               const isIncome = tx.type === 'income';
               const isTithe = tx.type === 'tithe_payment';
+              const isLoanOut = tx.type === 'loan_disbursement';
+              const isLoanIn = tx.type === 'loan_repayment';
+              const isPositive = isIncome || isLoanIn;
 
               return (
                 <div key={tx.id} className="py-3 flex items-center justify-between gap-3">
@@ -1046,6 +1084,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600'
                           : isTithe
                           ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-600'
+                          : isLoanIn
+                          ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-600'
+                          : isLoanOut
+                          ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600'
                           : 'bg-red-50 dark:bg-red-950/50 text-red-600'
                       }`}
                     >
@@ -1053,6 +1095,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         <ArrowDownLeft className="w-4 h-4" />
                       ) : isTithe ? (
                         <HeartHandshake className="w-4 h-4" />
+                      ) : isLoanIn || isLoanOut ? (
+                        <HandCoins className="w-4 h-4" />
                       ) : (
                         <ArrowUpRight className="w-4 h-4" />
                       )}
@@ -1060,12 +1104,24 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                         {tx.description ||
-                          (isIncome ? 'Entrada' : isTithe ? 'Pagamento de Dízimo' : 'Despesa')}
+                          (isIncome
+                            ? 'Entrada'
+                            : isTithe
+                            ? 'Pagamento de Dízimo'
+                            : isLoanOut
+                            ? 'Empréstimo concedido'
+                            : isLoanIn
+                            ? 'Devolução de empréstimo'
+                            : 'Despesa')}
                       </p>
                       <p className="text-xs text-slate-500 truncate">
                         {acc ? `${acc.name}${acc.deleted_at ? ' (Eliminada)' : ''}` : 'Conta'} •{' '}
                         {isTithe
                           ? 'Dízimo'
+                          : isLoanOut
+                          ? 'Empréstimo concedido'
+                          : isLoanIn
+                          ? 'Devolução de empréstimo'
                           : tx.is_transfer_fee
                           ? 'Despesas financeiras — Taxas de transferência'
                           : cat?.name ?? 'Geral'}{' '}
@@ -1077,14 +1133,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                   <span
                     className={`text-sm font-bold tabular-nums shrink-0 ${
-                      isIncome
+                      isPositive
                         ? 'text-emerald-700 dark:text-emerald-400'
                         : isTithe
                         ? 'text-amber-700 dark:text-amber-400'
+                        : isLoanOut
+                        ? 'text-indigo-700 dark:text-indigo-400'
                         : 'text-red-600 dark:text-red-400'
                     }`}
                   >
-                    {formatMT(isIncome ? tx.amount : -tx.amount, { showSign: true })}
+                    {formatMT(isPositive ? tx.amount : -tx.amount, { showSign: true })}
                   </span>
                 </div>
               );

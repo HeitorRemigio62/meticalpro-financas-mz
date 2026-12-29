@@ -12,6 +12,7 @@ import {
   Sun,
   RefreshCw,
   CalendarCheck2,
+  HandCoins,
   LogOut,
   User as UserIcon,
 } from 'lucide-react';
@@ -39,6 +40,7 @@ const NAV_ITEMS: Array<{
   { id: 'movimentacoes', label: 'Movimentações', shortLabel: 'Movim.', icon: ArrowLeftRight },
   { id: 'despesas_mes', label: 'Despesas do mês', shortLabel: 'Desp. Mês', icon: CalendarCheck2 },
   { id: 'carteiras', label: 'Carteiras', shortLabel: 'Carteiras', icon: Wallet },
+  { id: 'emprestimos', label: 'Empréstimos', shortLabel: 'Emprést.', icon: HandCoins },
   { id: 'planeamento', label: 'Planeamento', shortLabel: 'Planear', icon: Target },
   { id: 'relatorios', label: 'Relatórios', shortLabel: 'Relat.', icon: BarChart3 },
   { id: 'mais', label: 'Mais', shortLabel: 'Mais', icon: MoreHorizontal },
@@ -310,10 +312,10 @@ export const AppShell: React.FC<AppShellProps> = ({
         <span>Nova movimentação</span>
       </button>
 
-      {/* Navegação inferior móvel (7 secções principais) */}
+      {/* Navegação inferior móvel (8 secções principais) */}
       <nav
         aria-label="Navegação móvel"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-7 pb-safe"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-8 pb-safe"
       >
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
@@ -324,16 +326,16 @@ export const AppShell: React.FC<AppShellProps> = ({
               id={`nav-mobile-${item.id}`}
               type="button"
               onClick={() => onNavigate(item.id)}
-              className={`relative flex flex-col items-center justify-center min-h-[54px] py-2 px-1 text-[10px] font-medium transition cursor-pointer ${
+              className={`relative flex flex-col items-center justify-center min-h-[54px] py-2 px-0.5 text-[9.5px] tracking-tight font-medium transition cursor-pointer ${
                 active
                   ? 'text-[#0f2544] dark:text-emerald-400 font-bold'
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
               {active && (
-                <span className="absolute top-0 inset-x-3 h-0.5 rounded-b-full bg-[#0f2544] dark:bg-emerald-400" />
+                <span className="absolute top-0 inset-x-2 h-0.5 rounded-b-full bg-[#0f2544] dark:bg-emerald-400" />
               )}
-              <Icon className="w-5 h-5 mb-0.5" />
+              <Icon className="w-4.5 h-4.5 mb-0.5" />
               <span className="truncate max-w-full">{item.shortLabel}</span>
             </button>
           );

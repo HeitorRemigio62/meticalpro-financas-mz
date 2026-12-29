@@ -78,6 +78,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onToast }) => {
     incomeDistributions,
     plannedExpenses,
     commitments,
+    loans,
   } = useFinance();
   const { profile, user } = useAuth();
 
@@ -219,7 +220,21 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onToast }) => {
         .map((r) => r.reserved_amount)
     );
 
-    let runningReal = subtractExact(sumExact([initialSum, preIncome]), sumExact([preExpenses, preTitheOut]));
+    const preLoanOut = sumExact(
+      transactions
+        .filter((t) => t.type === 'loan_disbursement' && t.transaction_date < period.startDate)
+        .map((t) => t.amount)
+    );
+    const preLoanIn = sumExact(
+      transactions
+        .filter((t) => t.type === 'loan_repayment' && t.transaction_date < period.startDate)
+        .map((t) => t.amount)
+    );
+
+    let runningReal = subtractExact(
+      sumExact([initialSum, preIncome, preLoanIn]),
+      sumExact([preExpenses, preTitheOut, preLoanOut])
+    );
     let runningSav = Math.max(0, preSav);
     let runningTitheNet = Math.max(0, subtractExact(preTitheRes, preTitheOut));
 
@@ -235,6 +250,16 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onToast }) => {
       const mExp = sumExact(
         filteredTx
           .filter((t) => t.type === 'expense' && t.transaction_date.startsWith(key))
+          .map((t) => t.amount)
+      );
+      const mLoanOut = sumExact(
+        filteredTx
+          .filter((t) => t.type === 'loan_disbursement' && t.transaction_date.startsWith(key))
+          .map((t) => t.amount)
+      );
+      const mLoanIn = sumExact(
+        filteredTx
+          .filter((t) => t.type === 'loan_repayment' && t.transaction_date.startsWith(key))
           .map((t) => t.amount)
       );
       const mTithePaid = sumExact(
@@ -257,7 +282,10 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onToast }) => {
           .map((s) => (s.allocation_type === 'deposit' ? s.amount : -s.amount))
       );
 
-      runningReal = subtractExact(sumExact([runningReal, mInc]), sumExact([mExp, mTithePaid]));
+      runningReal = subtractExact(
+        sumExact([runningReal, mInc, mLoanIn]),
+        sumExact([mExp, mTithePaid, mLoanOut])
+      );
       runningSav = Math.max(0, sumExact([runningSav, mSav]));
       runningTitheNet = Math.max(0, subtractExact(sumExact([runningTitheNet, mTitheRes]), mTithePaid));
       const avail = subtractExact(runningReal, sumExact([runningSav, runningTitheNet]));
@@ -553,6 +581,61 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onToast }) => {
           </p>
         </div>
       </div>
+
+      {loans.length > 0 && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h2 className="font-bold text-sm text-slate-900 dark:text-white">
+              Empréstimos Concedidos e Devoluções (Separado de Entradas e Despesas)
+            </h2>
+            <span className="text-[11px] text-slate-500">{period.label}</span>
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950">
+              <span className="text-slate-500 block">Emprestado no período</span>
+              <span className="font-bold text-sm text-indigo-700 dark:text-indigo-400 tabular-nums">
+                {formatMT(
+                  sumExact(
+                    filteredTx
+                      .filter((t) => t.type === 'loan_disbursement')
+                      .map((t) => t.amount)
+                  )
+                )}
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950">
+              <span className="text-slate-500 block">Devolvido no período</span>
+              <span className="font-bold text-sm text-teal-700 dark:text-teal-400 tabular-nums">
+                {formatMT(
+                  sumExact(
+                    filteredTx
+                      .filter((t) => t.type === 'loan_repayment')
+                      .map((t) => t.amount)
+                  )
+                )}
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950">
+              <span className="text-slate-500 block">Global por receber</span>
+              <span className="font-bold text-sm text-[#0f2544] dark:text-sky-300 tabular-nums">
+                {formatMT(sumExact(loans.map((l) => l.remaining_amount)))}
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950">
+              <span className="text-slate-500 block">Empréstimos em atraso</span>
+              <span className="font-bold text-sm text-red-600 dark:text-red-400 tabular-nums">
+                {loans.filter((l) => l.status === 'overdue').length} (
+                {formatMT(
+                  sumExact(
+                    loans.filter((l) => l.status === 'overdue').map((l) => l.remaining_amount)
+                  )
+                )}
+                )
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Gráficos principais */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

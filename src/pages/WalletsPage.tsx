@@ -15,6 +15,7 @@ import {
   PiggyBank,
   Trash2,
   AlertTriangle,
+  HandCoins,
 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { formatDateMZ, formatMT, parseAmountInput, sumExact } from '../lib/money';
@@ -166,7 +167,14 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
     const items: Array<{
       id: string;
       date: string;
-      kind: 'income' | 'expense' | 'tithe_payment' | 'transfer_in' | 'transfer_out';
+      kind:
+        | 'income'
+        | 'expense'
+        | 'tithe_payment'
+        | 'loan_disbursement'
+        | 'loan_repayment'
+        | 'transfer_in'
+        | 'transfer_out';
       isTransfer: boolean;
       isFee: boolean;
       title: string;
@@ -176,20 +184,33 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
 
     for (const tx of transactions) {
       if (tx.account_id !== selectedAccount.id) continue;
+      const isPositive = tx.type === 'income' || tx.type === 'loan_repayment';
       items.push({
         id: `tx-${tx.id}`,
         date: tx.transaction_date,
         kind: tx.type,
         isTransfer: false,
         isFee: tx.is_transfer_fee,
-        title: tx.description || (tx.type === 'income' ? 'Entrada' : 'Despesa'),
+        title:
+          tx.description ||
+          (tx.type === 'income'
+            ? 'Entrada'
+            : tx.type === 'loan_disbursement'
+            ? 'Empréstimo concedido'
+            : tx.type === 'loan_repayment'
+            ? 'Devolução de empréstimo'
+            : 'Despesa'),
         subtitle:
           tx.type === 'tithe_payment'
             ? 'Pagamento de Dízimo'
+            : tx.type === 'loan_disbursement'
+            ? 'Empréstimo concedido'
+            : tx.type === 'loan_repayment'
+            ? 'Devolução de empréstimo'
             : tx.is_transfer_fee
             ? 'Taxa financeira'
             : (tx.category_id && catMap.get(tx.category_id)) || 'Geral',
-        signedAmount: tx.type === 'income' ? tx.amount : -tx.amount,
+        signedAmount: isPositive ? tx.amount : -tx.amount,
       });
     }
 
@@ -766,6 +787,12 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
                         {item.kind === 'expense' && <ArrowUpRight className="w-4 h-4 text-red-600" />}
                         {item.kind === 'tithe_payment' && (
                           <HeartHandshake className="w-4 h-4 text-amber-600" />
+                        )}
+                        {item.kind === 'loan_disbursement' && (
+                          <HandCoins className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                        )}
+                        {item.kind === 'loan_repayment' && (
+                          <HandCoins className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                         )}
                         {(item.kind === 'transfer_in' || item.kind === 'transfer_out') && (
                           <ArrowLeftRight className="w-4 h-4 text-[#0f2544] dark:text-sky-400" />

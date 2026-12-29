@@ -1,12 +1,18 @@
 export type AccountType = 'cash' | 'mobile_wallet' | 'bank' | 'other';
 export type ReservePurpose = 'none' | 'general' | 'savings' | 'tithe' | 'emergency';
-export type TransactionType = 'income' | 'expense' | 'tithe_payment';
+export type TransactionType =
+  | 'income'
+  | 'expense'
+  | 'tithe_payment'
+  | 'loan_disbursement'
+  | 'loan_repayment';
 export type FeeMode = 'additional' | 'deducted';
 export type FeeRuleType = 'fixed' | 'percentage' | 'fixed_plus_percentage';
 export type FeeReserveSource = 'available' | 'savings' | 'tithe';
 export type TransferPurpose = 'normal' | 'savings' | 'tithe' | 'other_reserve';
 export type SavingsGoalStatus = 'active' | 'completed' | 'paused';
 export type SavingsAllocationType = 'deposit' | 'withdrawal' | 'transfer_out' | 'transfer_in';
+export type LoanStatus = 'pending' | 'partial' | 'repaid' | 'due_soon' | 'overdue';
 
 export interface Profile {
   id: string;
@@ -41,6 +47,8 @@ export interface AccountBalance {
   total_tithe_paid_out: number;
   total_transfers_in: number;
   total_transfers_out: number;
+  total_loan_disbursements?: number;
+  total_loan_repayments?: number;
   real_balance: number;
   tithe_reserved: number;
   savings_reserved: number;
@@ -89,6 +97,7 @@ export interface TransactionRecord {
   transfer_id: string | null;
   is_transfer_fee: boolean;
   recurring_id: string | null;
+  loan_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -453,16 +462,69 @@ export interface UserSettings {
   updated_at: string;
 }
 
+export interface LoanSummary {
+  id: string;
+  user_id: string;
+  account_id: string;
+  account_name: string;
+  account_deleted_at?: string | null;
+  disbursement_transaction_id: string | null;
+  borrower_name: string;
+  borrower_contact: string;
+  principal_amount: number;
+  returned_amount: number;
+  remaining_amount: number;
+  progress_percent: number;
+  repayment_count: number;
+  last_repayment_date: string | null;
+  loan_date: string;
+  expected_return_date: string;
+  description: string;
+  notes: string;
+  reminder_enabled: boolean;
+  reminder_days_before: number;
+  reminder_on_due_date: boolean;
+  reminder_when_overdue: boolean;
+  last_reminder_stage: string | null;
+  last_reminder_date: string | null;
+  is_closed: boolean;
+  status: LoanStatus;
+  is_partial: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LoanRepayment {
+  id: string;
+  user_id: string;
+  loan_id: string;
+  account_id: string;
+  transaction_id: string | null;
+  amount: number;
+  repayment_date: string;
+  notes: string;
+  created_at: string;
+}
+
 export type AppSection =
   | 'inicio'
   | 'movimentacoes'
   | 'despesas_mes'
   | 'carteiras'
+  | 'emprestimos'
   | 'planeamento'
   | 'relatorios'
   | 'mais';
 
 export type QuickActionType = 'income' | 'expense' | 'transfer' | 'savings';
+
+export const LOAN_STATUS_LABELS: Record<LoanStatus, string> = {
+  pending: 'Por devolver',
+  partial: 'Parcialmente devolvido',
+  repaid: 'Devolvido',
+  due_soon: 'Próximo do vencimento',
+  overdue: 'Em atraso',
+};
 
 export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   cash: 'Dinheiro físico',

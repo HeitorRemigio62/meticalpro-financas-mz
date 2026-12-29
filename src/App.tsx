@@ -14,6 +14,7 @@ import { PlanningPage } from './pages/PlanningPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { MorePage } from './pages/MorePage';
 import { MonthlyExpensesPage } from './pages/MonthlyExpensesPage';
+import { LoansPage } from './pages/LoansPage';
 import { Modal } from './components/ui/Modal';
 import { LiquidLoader } from './components/ui/LiquidLoader';
 import type {
@@ -221,6 +222,8 @@ const AuthenticatedApp: React.FC = () => {
             }
           />
         )}
+
+        {activeSection === 'emprestimos' && <LoansPage onToast={setToast} />}
 
         {activeSection === 'relatorios' && <ReportsPage onToast={setToast} />}
 
