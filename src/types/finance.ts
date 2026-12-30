@@ -175,7 +175,10 @@ export interface TithePayment {
   account_id: string;
   reserve_account_id: string;
   transaction_id: string | null;
+  fee_transaction_id: string | null;
   amount: number;
+  fee_amount: number;
+  fee_mode: FeeMode;
   payment_date: string;
   notes: string;
   created_at: string;

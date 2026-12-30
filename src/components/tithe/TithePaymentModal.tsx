@@ -3,7 +3,12 @@ import { AlertTriangle, HandCoins } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { useFinance } from '../../context/FinanceContext';
 import { formatMT, parseAmountInput, todayISO } from '../../lib/money';
-import type { AccountBalance } from '../../types/finance';
+import type { AccountBalance, FeeMode } from '../../types/finance';
+import {
+  computeTitheFeeBreakdown,
+  TitheFeeSection,
+  type TitheFeeInputMode,
+} from './TitheFeeSection';
 
 interface TithePaymentModalProps {
   open: boolean;
@@ -18,13 +23,19 @@ export const TithePaymentModal: React.FC<TithePaymentModalProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const { accounts, createTithePayment } = useFinance();
+  const { accounts, feeRules, createTithePayment } = useFinance();
 
   const [payAccountId, setPayAccountId] = useState('');
   const [reserveAccountId, setReserveAccountId] = useState('');
   const [amountRaw, setAmountRaw] = useState('');
   const [paymentDate, setPaymentDate] = useState(() => todayISO());
   const [notes, setNotes] = useState('');
+  const [feeEnabled, setFeeEnabled] = useState(false);
+  const [feeInputMode, setFeeInputMode] = useState<TitheFeeInputMode>('manual');
+  const [manualFeeRaw, setManualFeeRaw] = useState('0');
+  const [percentFeeRaw, setPercentFeeRaw] = useState('0');
+  const [autoAdjustedFeeRaw, setAutoAdjustedFeeRaw] = useState<string | null>(null);
+  const [feeMode, setFeeMode] = useState<FeeMode>('additional');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,6 +48,12 @@ export const TithePaymentModal: React.FC<TithePaymentModalProps> = ({
     );
     setPaymentDate(todayISO());
     setNotes('');
+    setFeeEnabled(false);
+    setFeeInputMode('manual');
+    setManualFeeRaw('0');
+    setPercentFeeRaw('0');
+    setAutoAdjustedFeeRaw(null);
+    setFeeMode('additional');
     setError(null);
   }, [open, targetAccount]);
 
@@ -45,8 +62,30 @@ export const TithePaymentModal: React.FC<TithePaymentModalProps> = ({
   const parsedAmount = parseAmountInput(amountRaw);
   const payAccount = accounts.find((a) => a.id === payAccountId) ?? targetAccount;
   const reserveAccount = accounts.find((a) => a.id === reserveAccountId) ?? targetAccount;
+
+  const {
+    matchedRule,
+    matchedRuleFee,
+    effectiveFee,
+    titheSettled,
+    totalDebited,
+    feeError,
+  } = computeTitheFeeBreakdown({
+    feeRules,
+    payAccount,
+    parsedAmount,
+    feeEnabled,
+    feeInputMode,
+    manualFeeRaw,
+    percentFeeRaw,
+    autoAdjustedFeeRaw,
+    feeMode,
+  });
+
   const willGoNegative =
-    Number.isFinite(parsedAmount) && parsedAmount > 0 && payAccount.real_balance - parsedAmount < 0;
+    Number.isFinite(parsedAmount) &&
+    parsedAmount > 0 &&
+    payAccount.real_balance - totalDebited < 0;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -62,17 +101,26 @@ export const TithePaymentModal: React.FC<TithePaymentModalProps> = ({
       return;
     }
 
+    if (feeError) {
+      setError(feeError);
+      return;
+    }
+
     setSubmitting(true);
     try {
       await createTithePayment({
         account_id: payAccountId,
         reserve_account_id: reserveAccountId || targetAccount?.id || payAccountId,
         amount: parsedAmount,
+        fee_amount: effectiveFee,
+        fee_mode: feeMode,
         payment_date: paymentDate,
         notes: notes.trim() || undefined,
       });
       onSuccess(
-        `Pagamento de dízimo de ${formatMT(parsedAmount)} registado com sucesso.`
+        effectiveFee > 0
+          ? `Pagamento de dízimo de ${formatMT(titheSettled)} registado (Taxa: ${formatMT(effectiveFee)}).`
+          : `Pagamento de dízimo de ${formatMT(titheSettled)} registado com sucesso.`
       );
       onClose();
     } catch (err) {
@@ -91,7 +139,7 @@ export const TithePaymentModal: React.FC<TithePaymentModalProps> = ({
       open={open}
       onClose={onClose}
       title={`Pagar dízimo — ${targetAccount.name}`}
-      subtitle="Pagamento parcial ou total. Saída real sem duplicar despesas nem gerar nova reserva."
+      subtitle="Pagamento parcial ou total, com opção de taxa de envio como despesa financeira."
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 flex items-center justify-between gap-3">
@@ -143,7 +191,10 @@ export const TithePaymentModal: React.FC<TithePaymentModalProps> = ({
           <select
             id="wallet-tithe-pay-account"
             value={payAccountId}
-            onChange={(e) => setPayAccountId(e.target.value)}
+            onChange={(e) => {
+              setPayAccountId(e.target.value);
+              setAutoAdjustedFeeRaw(null);
+            }}
             className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
           >
             {accounts.map((a) => (
@@ -176,6 +227,32 @@ export const TithePaymentModal: React.FC<TithePaymentModalProps> = ({
               ))}
           </select>
         </div>
+
+        <TitheFeeSection
+          idPrefix="wallet-tithe"
+          payAccount={payAccount}
+          parsedAmount={parsedAmount}
+          feeEnabled={feeEnabled}
+          onFeeEnabledChange={setFeeEnabled}
+          feeInputMode={feeInputMode}
+          onFeeInputModeChange={(m) => {
+            setFeeInputMode(m);
+            setAutoAdjustedFeeRaw(null);
+          }}
+          manualFeeRaw={manualFeeRaw}
+          onManualFeeRawChange={setManualFeeRaw}
+          percentFeeRaw={percentFeeRaw}
+          onPercentFeeRawChange={setPercentFeeRaw}
+          autoAdjustedFeeRaw={autoAdjustedFeeRaw}
+          onAutoAdjustedFeeRawChange={setAutoAdjustedFeeRaw}
+          feeMode={feeMode}
+          onFeeModeChange={setFeeMode}
+          matchedRuleName={matchedRule?.name ?? null}
+          matchedRuleFee={matchedRuleFee}
+          effectiveFee={effectiveFee}
+          titheSettled={titheSettled}
+          totalDebited={totalDebited}
+        />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
@@ -217,14 +294,14 @@ export const TithePaymentModal: React.FC<TithePaymentModalProps> = ({
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
             <span>
               O saldo real da carteira <strong>{payAccount.name}</strong> ficará negativo (
-              {formatMT(payAccount.real_balance - parsedAmount)}). Pode continuar normalmente com o registo.
+              {formatMT(payAccount.real_balance - totalDebited)}). Pode continuar normalmente com o registo.
             </span>
           </div>
         )}
 
-        {error && (
+        {(feeError || error) && (
           <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
-            {error}
+            {feeError || error}
           </div>
         )}
 

@@ -18,6 +18,11 @@ import { SavingsGoalsPanel } from '../components/planning/SavingsGoalsPanel';
 import { CommitmentsCalendarPanel } from '../components/planning/CommitmentsCalendarPanel';
 import { DistributionBudgetPanel } from '../components/planning/DistributionBudgetPanel';
 import {
+  computeTitheFeeBreakdown,
+  TitheFeeSection,
+  type TitheFeeInputMode,
+} from '../components/tithe/TitheFeeSection';
+import {
   formatDateMZ,
   formatMT,
   MONTHS_PT,
@@ -29,6 +34,7 @@ import {
 } from '../lib/money';
 import type {
   AppSection,
+  FeeMode,
   PlannedMonthlyExpense,
   QuickActionType,
   TransferPurpose,
@@ -73,6 +79,7 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({
     titheSummary,
     titheReservations,
     tithePayments,
+    feeRules,
     savingsAllocations,
     monthlyBudgets,
     budgetCategories,
@@ -105,7 +112,27 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({
   const [titheAmountRaw, setTitheAmountRaw] = useState('');
   const [tithePayDate, setTithePayDate] = useState(todayISO());
   const [titheNotes, setTitheNotes] = useState('');
+  const [titheFeeEnabled, setTitheFeeEnabled] = useState(false);
+  const [titheFeeInputMode, setTitheFeeInputMode] = useState<TitheFeeInputMode>('manual');
+  const [titheManualFeeRaw, setTitheManualFeeRaw] = useState('0');
+  const [tithePercentFeeRaw, setTithePercentFeeRaw] = useState('0');
+  const [titheAutoFeeOverrideRaw, setTitheAutoFeeOverrideRaw] = useState<string | null>(null);
+  const [titheFeeMode, setTitheFeeMode] = useState<FeeMode>('additional');
   const [payingTithe, setPayingTithe] = useState(false);
+
+  const selectedTithePayAccount = accounts.find((a) => a.id === (tithePayAccount || accounts[0]?.id));
+  const parsedTitheAmount = parseAmountInput(titheAmountRaw);
+  const titheFeeBreakdown = computeTitheFeeBreakdown({
+    feeRules,
+    payAccount: selectedTithePayAccount,
+    parsedAmount: parsedTitheAmount,
+    feeEnabled: titheFeeEnabled,
+    feeInputMode: titheFeeInputMode,
+    manualFeeRaw: titheManualFeeRaw,
+    percentFeeRaw: tithePercentFeeRaw,
+    autoAdjustedFeeRaw: titheAutoFeeOverrideRaw,
+    feeMode: titheFeeMode,
+  });
 
   const titheEligibleIncomes = useMemo(
     () => transactions.filter((t) => t.type === 'income' && t.apply_tithe),
@@ -119,6 +146,10 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({
       onToast('Introduza um valor válido para o pagamento do dízimo.');
       return;
     }
+    if (titheFeeBreakdown.feeError) {
+      onToast(titheFeeBreakdown.feeError);
+      return;
+    }
     const targetAcc = tithePayAccount || accounts[0]?.id;
     if (!targetAcc) return;
 
@@ -128,12 +159,22 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({
         account_id: targetAcc,
         reserve_account_id: titheReserveAccount || null,
         amount,
+        fee_amount: titheFeeBreakdown.effectiveFee,
+        fee_mode: titheFeeMode,
         payment_date: tithePayDate,
         notes: titheNotes,
       });
       setTitheAmountRaw('');
       setTitheNotes('');
-      onToast(`Pagamento de dízimo de ${formatMT(amount)} registado com sucesso.`);
+      setTitheFeeEnabled(false);
+      setTitheManualFeeRaw('0');
+      setTithePercentFeeRaw('0');
+      setTitheAutoFeeOverrideRaw(null);
+      onToast(
+        titheFeeBreakdown.effectiveFee > 0
+          ? `Pagamento de dízimo de ${formatMT(titheFeeBreakdown.titheSettled)} registado (Taxa: ${formatMT(titheFeeBreakdown.effectiveFee)}).`
+          : `Pagamento de dízimo de ${formatMT(titheFeeBreakdown.titheSettled)} registado com sucesso.`
+      );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Erro ao registar pagamento de dízimo.');
     } finally {
@@ -453,7 +494,10 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({
                 <select
                   id="tithe-pay-account"
                   value={tithePayAccount}
-                  onChange={(e) => setTithePayAccount(e.target.value)}
+                  onChange={(e) => {
+                    setTithePayAccount(e.target.value);
+                    setTitheAutoFeeOverrideRaw(null);
+                  }}
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
                 >
                   {accounts.map((a) => (
@@ -483,6 +527,32 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({
                     ))}
                 </select>
               </div>
+
+              <TitheFeeSection
+                idPrefix="plan-tithe"
+                payAccount={selectedTithePayAccount}
+                parsedAmount={parsedTitheAmount}
+                feeEnabled={titheFeeEnabled}
+                onFeeEnabledChange={setTitheFeeEnabled}
+                feeInputMode={titheFeeInputMode}
+                onFeeInputModeChange={(m) => {
+                  setTitheFeeInputMode(m);
+                  setTitheAutoFeeOverrideRaw(null);
+                }}
+                manualFeeRaw={titheManualFeeRaw}
+                onManualFeeRawChange={setTitheManualFeeRaw}
+                percentFeeRaw={tithePercentFeeRaw}
+                onPercentFeeRawChange={setTithePercentFeeRaw}
+                autoAdjustedFeeRaw={titheAutoFeeOverrideRaw}
+                onAutoAdjustedFeeRawChange={setTitheAutoFeeOverrideRaw}
+                feeMode={titheFeeMode}
+                onFeeModeChange={setTitheFeeMode}
+                matchedRuleName={titheFeeBreakdown.matchedRule?.name ?? null}
+                matchedRuleFee={titheFeeBreakdown.matchedRuleFee}
+                effectiveFee={titheFeeBreakdown.effectiveFee}
+                titheSettled={titheFeeBreakdown.titheSettled}
+                totalDebited={titheFeeBreakdown.totalDebited}
+              />
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
@@ -673,6 +743,11 @@ export const PlanningPage: React.FC<PlanningPageProps> = ({
                         <div className="text-xs">
                           <p className="font-semibold text-slate-900 dark:text-white">
                             Pago via {accMap.get(p.account_id)?.name ?? 'Conta'}
+                            {p.fee_amount > 0 && (
+                              <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[10px] font-semibold">
+                                Taxa: {formatMT(p.fee_amount)} ({p.fee_mode === 'deducted' ? 'descontada' : 'adicional'})
+                              </span>
+                            )}
                           </p>
                           <p className="text-slate-500">
                             {formatDateMZ(p.payment_date)}

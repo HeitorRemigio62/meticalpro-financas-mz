@@ -199,6 +199,8 @@ interface FinanceContextValue {
     account_id: string;
     reserve_account_id?: string | null;
     amount: number;
+    fee_amount?: number;
+    fee_mode?: FeeMode;
     payment_date: string;
     notes?: string;
   }) => Promise<void>;
@@ -705,6 +707,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
           (tithePayRes.data ?? []).map((r) => ({
             ...r,
             amount: num(r.amount),
+            fee_amount: num(r.fee_amount),
+            fee_mode: (r.fee_mode ?? 'additional') as FeeMode,
+            fee_transaction_id: r.fee_transaction_id ?? null,
           })) as TithePayment[]
         );
         setSavingsGoals(
@@ -1236,6 +1241,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     account_id: string;
     reserve_account_id?: string | null;
     amount: number;
+    fee_amount?: number;
+    fee_mode?: FeeMode;
     payment_date: string;
     notes?: string;
   }) => {
@@ -1245,6 +1252,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       p_payment_date: payload.payment_date,
       p_notes: payload.notes ?? '',
       p_reserve_account_id: payload.reserve_account_id ?? null,
+      p_fee_amount: payload.fee_amount ?? 0,
+      p_fee_mode: payload.fee_mode ?? 'additional',
     });
     if (err) throw new Error(err.message);
     await refreshAll();
