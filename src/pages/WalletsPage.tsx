@@ -18,6 +18,7 @@ import {
   HandCoins,
 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
+import { TithePaymentModal } from '../components/tithe/TithePaymentModal';
 import { formatDateMZ, formatMT, parseAmountInput, sumExact } from '../lib/money';
 import {
   ACCOUNT_TYPE_LABELS,
@@ -90,6 +91,7 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<AccountBalance | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [titheModalAccount, setTitheModalAccount] = useState<AccountBalance | null>(null);
 
   // Campos formulário criar/editar conta
   const [name, setName] = useState('');
@@ -557,6 +559,25 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
                         </span>
                       </div>
                     </div>
+                    {acc.tithe_reserved > 0 && (
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                          Dízimo pendente: {formatMT(acc.tithe_reserved)}
+                        </span>
+                        <button
+                          type="button"
+                          data-testid={`pay-tithe-card-${acc.id}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setTitheModalAccount(acc);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer shrink-0 transition"
+                        >
+                          <HandCoins className="w-3.5 h-3.5" />
+                          Pagar dízimo
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -581,6 +602,17 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {selectedAccount.tithe_reserved > 0 && (
+                <button
+                  id="wallet-details-pay-tithe"
+                  type="button"
+                  onClick={() => setTitheModalAccount(selectedAccount)}
+                  className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                >
+                  <HandCoins className="w-3.5 h-3.5" />
+                  Pagar dízimo ({formatMT(selectedAccount.tithe_reserved)})
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -1170,6 +1202,13 @@ export const WalletsPage: React.FC<WalletsPageProps> = ({
           </div>
         </div>
       )}
+
+      <TithePaymentModal
+        open={Boolean(titheModalAccount)}
+        targetAccount={titheModalAccount}
+        onClose={() => setTitheModalAccount(null)}
+        onSuccess={(msg) => onToast(msg)}
+      />
     </div>
   );
 };

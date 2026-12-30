@@ -29,6 +29,7 @@ import {
   Legend,
 } from 'recharts';
 import { useFinance } from '../context/FinanceContext';
+import { TithePaymentModal } from '../components/tithe/TithePaymentModal';
 import { calculateDailySpendingLimit } from '../lib/dailyLimit';
 import { getUpcomingCommitments } from '../lib/commitments';
 import {
@@ -43,6 +44,7 @@ import {
 } from '../lib/money';
 import {
   SAVINGS_STATUS_LABELS,
+  type AccountBalance,
   type AccountType,
   type AppSection,
   type QuickActionType,
@@ -106,6 +108,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [editingNextIncomeDate, setEditingNextIncomeDate] = useState(false);
   const [manualIncomeDate, setManualIncomeDate] = useState(settings?.next_expected_income_date ?? '');
+  const [titheModalAccount, setTitheModalAccount] = useState<AccountBalance | null>(null);
 
   const todayStr = todayISO();
 
@@ -977,21 +980,37 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </p>
                   </div>
                 </div>
-                <div className="text-right shrink-0">
-                  <p
-                    className={`text-sm font-bold tabular-nums ${
-                      acc.available_balance < 0
-                        ? 'text-red-600 dark:text-red-400'
-                        : 'text-slate-900 dark:text-white'
-                    }`}
-                  >
-                    {formatMT(acc.available_balance)}
-                  </p>
-                  <p className="text-[10px] text-slate-400 uppercase font-medium">Disponível</p>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    {acc.tithe_reserved > 0 && (
+                      <button
+                        type="button"
+                        data-testid={`dashboard-pay-tithe-${acc.id}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setTitheModalAccount(acc);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer shrink-0 transition"
+                      >
+                        <HandCoins className="w-3 h-3" />
+                        Pagar dízimo
+                      </button>
+                    )}
+                    <div className="text-right shrink-0">
+                      <p
+                        className={`text-sm font-bold tabular-nums ${
+                          acc.available_balance < 0
+                            ? 'text-red-600 dark:text-red-400'
+                            : 'text-slate-900 dark:text-white'
+                        }`}
+                      >
+                        {formatMT(acc.available_balance)}
+                      </p>
+                      <p className="text-[10px] text-slate-400 uppercase font-medium">Disponível</p>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
         </section>
       </div>
 
@@ -1150,6 +1169,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         )}
       </section>
+
+      <TithePaymentModal
+        open={Boolean(titheModalAccount)}
+        targetAccount={titheModalAccount}
+        onClose={() => setTitheModalAccount(null)}
+        onSuccess={(msg) => onToast(msg)}
+      />
     </div>
   );
 };
